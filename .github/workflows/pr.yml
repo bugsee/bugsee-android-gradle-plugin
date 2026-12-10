@@ -203,9 +203,9 @@ jobs:
       matrix:
         include:
           # The declared minimums (README): Gradle 8.7, AGP 8.6.0, Kotlin 2.1.0. The plugin is compiled
-          # against the wrapper's newer Gradle API; this leg runs most of the suite on 8.7 to catch a
-          # call 8.7 does not have (tests gated on the default toolchain, e.g. MinimumVersions-
-          # IntegrationTest and ComposePluginOrderTest, skip here as on every explicit-Gradle leg).
+          # against the wrapper's newer Gradle API; this leg runs the suite on 8.7 to catch a
+          # call 8.7 does not have, including the tests whose fixtures pin AGP 8.6.0 / 7.4.2
+          # (FixtureProject.onDefaultOrMinimumToolchain), which the newer legs skip.
           - { gradle: "8.7", agp: "8.6.0", kotlin: "2.1.0" }
           # Gradle 9 floor, last AGP 8.x, a Kotlin patch release between 2.2.0 and 2.2.21.
           - { gradle: "9.0.0", agp: "8.13.2", kotlin: "2.2.20" }

@@ -244,6 +244,34 @@ internal class FixtureProject private constructor(
         val kotlinVersion: String? get() = System.getProperty("bugsee.testkit.kotlinVersion")
 
         /**
+         * The declared minimums (README; `MinimumVersions` in main, which is `internal` and so not
+         * visible here): the toolchain of the `toolchain` CI leg that guards the Gradle floor.
+         */
+        const val MIN_GRADLE = "8.7"
+        const val MIN_AGP = "8.6.0"
+        const val MIN_KOTLIN = "2.1.0"
+
+        /**
+         * True on the default toolchain (no `-Pbugsee.it.*` override) and on the declared-minimums
+         * leg (Gradle 8.7, AGP 8.6.0, Kotlin 2.1.0). Fixtures that pin their own AGP / Kotlin
+         * (AGP 8.6.0, or AGP 7.4.2, which cannot run on Gradle 9) run on both, but not on the newer
+         * matrix legs. The wrapper's Gradle is newer than the floor, so without the second case these
+         * tests would never run on Gradle 8.7.
+         */
+        val onDefaultOrMinimumToolchain: Boolean
+            get() = onDefaultOrMinimumGradle &&
+                (agpVersion == null || agpVersion == MIN_AGP) &&
+                (kotlinVersion == null || kotlinVersion == MIN_KOTLIN)
+
+        /**
+         * True on the wrapper's Gradle or on the Gradle floor (8.7), whatever AGP / Kotlin is
+         * requested: for fixtures materialized with `toolchainOverrides = false`, which ignore the
+         * AGP / Kotlin overrides and pin a Gradle-sensitive AGP of their own.
+         */
+        val onDefaultOrMinimumGradle: Boolean
+            get() = gradleVersion == null || gradleVersion == MIN_GRADLE
+
+        /**
          * A [GradleRunner] for a materialized fixture: project dir, TestKit environment, forwarded
          * output, and - when `-Pbugsee.it.gradleVersion` is set - that Gradle distribution instead of
          * the one the tests run on. Every fixture build goes through here so the matrix applies to all.
