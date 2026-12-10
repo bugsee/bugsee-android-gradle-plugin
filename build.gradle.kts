@@ -52,7 +52,7 @@ dependencies {
     compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin-api:2.1.0")
     implementation("org.apache.httpcomponents:httpclient:4.5.14")
     implementation("org.apache.httpcomponents:httpmime:4.5.14")
-    implementation("org.json:json:20240303")
+    implementation("org.json:json:20260719")
 
     // ASM tree + analysis used by the app-startup-tracing production
     // transforms (MethodNode-based rewrite, Analyzer/BasicInterpreter
