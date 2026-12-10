@@ -70,9 +70,8 @@ class BugseeNoAgpTest {
     @Test
     fun agp_applied_only_in_a_child_scope_fails_with_a_message_not_a_silent_no_op() {
         assumeTrue(
-            "pins AGP 8.6.0 in the fixture; default toolchain only",
-            FixtureProject.gradleVersion == null && FixtureProject.agpVersion == null &&
-                FixtureProject.kotlinVersion == null,
+            "pins AGP 8.6.0 in the fixture; default or declared-minimums toolchain only",
+            FixtureProject.onDefaultOrMinimumToolchain,
         )
         val fixture = FixtureProject.materialize("build-type-gating", temp.newFolder("child-scope"))
         val root = fixture.projectDir.resolve("build.gradle.kts")
