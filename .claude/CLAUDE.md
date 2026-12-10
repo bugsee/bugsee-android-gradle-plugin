@@ -37,7 +37,7 @@ After making changes:
 | Artifact | `com.bugsee:bugsee-android-gradle-plugin` |
 | Language | Kotlin (2.1.0) |
 | Java target | 11 |
-| Gradle wrapper | 8.7 |
+| Gradle wrapper | 8.14.8 (consumer minimum stays 8.7) |
 | AGP compatibility | 8.6.0 (compileOnly) |
 
 ### Dependencies
@@ -46,7 +46,7 @@ After making changes:
 - `com.android.tools.build:gradle:8.6.0` (compileOnly)
 - `org.apache.httpcomponents:httpclient:4.5.14` — HTTP upload
 - `org.apache.httpcomponents:httpmime:4.5.14` — multipart support
-- `org.json:json:20240303` — JSON serialization/parsing
+- `org.json:json:20260814` — JSON serialization/parsing
 
 ## Architecture
 

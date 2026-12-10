@@ -112,8 +112,8 @@ jobs:
             **/build/test-results/
           retention-days: 3
 
-  # The TestKit suite (real AGP builds of fixture apps) on the declared minimums (Gradle 8.7, AGP 8.6.0,
-  # Kotlin 2.1.0), split into shards that run in parallel. The tests of each shard are listed in
+  # The TestKit suite (real AGP builds of fixture apps) on the wrapper's Gradle (8.14.8) with the declared
+  # minimum AGP 8.6.0 and Kotlin 2.1.0 (the Gradle 8.7 floor is a `toolchain` leg), split into shards that run in parallel. The tests of each shard are listed in
   # `integrationShards` in build.gradle.kts; the last shard runs everything not listed, so a new test class
   # cannot fall out of CI. The matrix below MUST list every shard 1..N (N = the lists there + 1): the build
   # fails a job whose matrix size differs from its own shard count, so a missing shard cannot hide.
@@ -184,9 +184,10 @@ jobs:
           echo "unit=$UNIT compose=$COMPOSE integration=$INTEGRATION"
           [ "$UNIT" = success ] && [ "$COMPOSE" = success ] && [ "$INTEGRATION" = success ]
 
-  # Newer Gradle / AGP / Kotlin than the declared minimums that `build.sh --full` runs on (Gradle 8.7,
-  # AGP 8.6.0, Kotlin 2.1.0). Runs the same TestKit suite against each entry, so a regression that
-  # only shows on a newer toolchain fails here before release (issue #59). The versions are plain
+  # Other Gradle / AGP / Kotlin than the ones `build.sh --full` runs on (the wrapper's Gradle 8.14.8,
+  # AGP 8.6.0, Kotlin 2.1.0): the declared Gradle floor, which the wrapper no longer is, and newer
+  # toolchains. Runs the same TestKit suite against each entry, so a regression that only shows on
+  # one of them fails here before release (issue #59). The versions are plain
   # data: bump a row here and nothing else. Pairs must be compatible with each other (AGP 8.13 does
   # not run on Gradle 9.7+, see README "Gradle 9"), and every entry is something that passes locally:
   #   ./gradlew integrationTest -Pbugsee.it.gradleVersion=<gradle> -Pbugsee.it.agpVersion=<agp> \
@@ -201,6 +202,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The declared minimums (README): Gradle 8.7, AGP 8.6.0, Kotlin 2.1.0. The plugin is compiled
+          # against the wrapper's newer Gradle API; this leg runs most of the suite on 8.7 to catch a
+          # call 8.7 does not have (tests gated on the default toolchain, e.g. MinimumVersions-
+          # IntegrationTest and ComposePluginOrderTest, skip here as on every explicit-Gradle leg).
+          - { gradle: "8.7", agp: "8.6.0", kotlin: "2.1.0" }
           # Gradle 9 floor, last AGP 8.x, a Kotlin patch release between 2.2.0 and 2.2.21.
           - { gradle: "9.0.0", agp: "8.13.2", kotlin: "2.2.20" }
           # Newest verified Gradle 9 with AGP 9 (compiles Kotlin itself; the fixtures opt out, see
