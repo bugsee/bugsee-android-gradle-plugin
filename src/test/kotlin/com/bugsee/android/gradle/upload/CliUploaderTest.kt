@@ -1715,4 +1715,53 @@ class CliUploaderTest {
         val chain = CliUploader.scrubCliOutput("error: secret: not found in keychain (os error -25300)")
         assertTrue(chain.contains("in keychain (os error -25300)"), chain)
     }
+
+    @Test fun `release-sync review - escaped JSON keys, array lines and linear suffix and indent scans`() {
+        val bs = CliUploader.scrubCliOutput("{\"token\\\\name\":\"fixtureSECRET1\",\"ok\":1}")
+        assertFalse(bs.contains("SECRET1"), bs)
+        assertTrue(bs.contains("\"ok\":1"), bs)
+        val tail = CliUploader.scrubCliOutput("{\"toke\\u006e\":\"SECRET6\",\"ok\":1}")
+        assertFalse(tail.contains("SECRET6"), tail)
+        for (key in listOf("token\\n", "token\\/")) {
+            for (input in listOf("{\"$key\":\"SEKRIT\",\"ok\":1}", "{\"$key\":[\"SEKRIT\"],\"ok\":1}")) {
+                val out = CliUploader.scrubCliOutput(input)
+                assertFalse(out.contains("SEKRIT"), out)
+            }
+        }
+        // Escaped bodies still end their key at the escaped quote.
+        val esc = CliUploader.scrubCliOutput("{\\\"token\\\":\\\"SECRET5\\\",\\\"ok\\\":1}")
+        assertFalse(esc.contains("SECRET5"), esc)
+        // A `[5] ,` line in a credential array too long to close within the scan window is not a log line. The line
+        // sits just inside the 16 KB window and the closing bracket beyond it, so the scanner falls back to log-line
+        // recovery; both lie in the ~2000 chars the head/tail trim keeps, so a stop at `[5] ,` would show SECRET2.
+        val filler = "  \"" + "a".repeat(44) + "\",\n"
+        val arrInput = "{\"tokens\": [\n" + filler.repeat(320) + "  [5] ,\n  \"SECRET2\",\n" + filler.repeat(30) + "]}"
+        val fivePos = arrInput.indexOf("[5] ,")
+        assertTrue(fivePos < 16_384 && arrInput.lastIndexOf(']') > 16_400 && fivePos > arrInput.length - 1_900, "geometry")
+        val arr = CliUploader.scrubCliOutput(arrInput)
+        assertFalse(arr.contains("SECRET2"), arr.takeLast(300))
+        assertTrue(CliUploader.scrubCliOutput("{\"tokens\": [1, 2\n[INFO] upload failed").endsWith("[INFO] upload failed"))
+        // A \uXXXX key with its value on the next line is redacted before the trim can separate them.
+        val head = "start\n" + "h".repeat(2500) + "\n"
+        for (fill in 1980..2010) {
+            val out = CliUploader.scrubCliOutput(head + "\"t\\u006fken\":\n  \"SECRET3abc\"\n" + "y".repeat(fill) + "\nerror: x")
+            assertFalse(out.contains("SECRET3"), "fill=$fill: ${out.takeLast(200)}")
+        }
+        val l2 = "\\\\\\\""  // the quote of a twice-escaped body: \\\"
+        for ((key, q) in listOf("token\\n" to "\"", "token\\/" to "\"", "t\\u006fken\\n" to "\"", "token" to l2, "t\\\\u006fken" to l2)) {
+            for (fill in 1960..2010) {
+                val out = CliUploader.scrubCliOutput(head + "$q$key$q:\n  ${q}ORPHANSECRET$q\n" + "y".repeat(fill) + "\nerror: x")
+                assertFalse(out.contains("ORPHANSECRET"), "key=$key fill=$fill: ${out.takeLast(200)}")
+            }
+        }
+        // Linear: a long blank run after a password, and many short credential arrays on one line.
+        val start = System.nanoTime()
+        assertEquals("password: <redacted>", CliUploader.scrubCliOutput("password: word" + " ".repeat(200_000) + "x"))
+        CliUploader.scrubCliOutput("{" + "\"token\":[1],".repeat(100_000) + "\"ok\":1}")
+        CliUploader.scrubCliOutput("X { " + "tokens: [1], ".repeat(100_000) + "}")
+        CliUploader.scrubCliOutput("\"" + "\\".repeat(1_000_000) + "\":\n \"S\"")
+        CliUploader.scrubCliOutput("\\\\n".repeat(250_000))
+        assertTrue(System.nanoTime() - start < 10_000_000_000L, "scrubbing took ${(System.nanoTime() - start) / 1_000_000} ms")
+        assertEquals("Config { password: <redacted> }", CliUploader.scrubCliOutput("Config { password: hunter two }"))
+    }
 }
