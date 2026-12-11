@@ -85,7 +85,7 @@ internal object BundleUploader {
     private val XML_OPEN_TAG_STRICT = Regex("<([A-Za-z_][\\w.:\\-]{0,79})(\\s[^<>]{0,512})?>")
     // Deliberately narrower than SENSITIVE_KEY_PATTERN (JSON keys): no bare `key`, `x-amz` or `policy` (exact-name
     // only, see isSecretXmlTag), because element names like <Key>, <KeyCount> or <PolicyName> are benign S3 fields.
-    private val SECRET_NAME_PATTERN =
+    internal val SECRET_NAME_PATTERN =
         "token|secret|credential|signature|password|passwd|authoriz|stringtosign|canonicalrequest|argumentvalue" +
             "|passphrase|cookie|accesskey|accountkey|sharedkey|masterkey|storagekey|apikey|privatekey|signingkey|sessionkey|encryptionkey|authkey|[_.\\-]key|key[_.\\-]?id"
     private val SECRET_XML_TAG_NAME = Regex(SECRET_NAME_PATTERN, RegexOption.IGNORE_CASE)
@@ -309,16 +309,24 @@ internal object BundleUploader {
      * lines and the text of credential-named XML elements (`<Token-0>`, `<StringToSign>`, ...; see [redactSecretXml]). Input is capped at [MAX_SCRUBBED_TEXT_CHARS].
      */
     internal fun scrubForLog(text: String, appToken: String? = null): String {
-        // Mask first: truncating first could cut the token in half so the exact match no longer fires.
-        val masked = if (!appToken.isNullOrEmpty()) text.replace(appToken, maskAppToken(appToken)) else text
-        // Before the length cap: truncating inside `user:pass` would leave a partial password with no `@` to match.
-        val unxml = redactSecretXml(masked).replace(URL_USERINFO, "$1<redacted>@")
+        val unxml = redactBeforeCut(text, appToken)
         val bounded = if (unxml.length > MAX_SCRUBBED_TEXT_CHARS) unxml.take(MAX_SCRUBBED_TEXT_CHARS) + "…" else unxml
         return bounded
             .replace(QUERY_WITH_PARAMS, "?<redacted>")
             .replace(SIGV4_PAIR, "$1=<redacted>")
             .replace(BEARER, "$1 <redacted>")
             .replace(SECRET_HEADER, "$1: <redacted>")
+    }
+
+    /**
+     * The passes of [scrubForLog] that must see the whole text, because a cut (its own length cap, or the CLI
+     * output's head/tail trimming) could split what they match: the [appToken] (a half token no longer matches
+     * exactly), a `user:pass@` userinfo (a partial password with no `@` to anchor on) and a credential-named XML
+     * element (a multi-line body whose opening tag was cut off). Idempotent.
+     */
+    internal fun redactBeforeCut(text: String, appToken: String?): String {
+        val masked = if (!appToken.isNullOrEmpty()) text.replace(appToken, maskAppToken(appToken)) else text
+        return redactSecretXml(masked).replace(URL_USERINFO, "$1<redacted>@")
     }
 
     /**

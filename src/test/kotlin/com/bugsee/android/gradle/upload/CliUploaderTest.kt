@@ -1407,4 +1407,230 @@ class CliUploaderTest {
             assertTrue((System.nanoTime() - start) / 1_000_000 < 10_000, "slow on ${nasty.take(20)}")
         }
     }
+
+    // ── Issue #131: formats the CLI scrubber used to accept as known limits ──
+
+    @Test fun `issue 131 formats are redacted`() {
+        val cases = listOf(
+            // pretty-printed multi-line Debug
+            "Error { token: Some(\n    \"LEAK1\",\n), code: 3 }" to "code: 3",
+            "Config {\n    api_key:\n        \"LEAK2\",\n}" to "Config {",
+            // spaces around `=`
+            "token = LEAK3 and more" to "and more",
+            "secret = \"LEAK4\"" to "secret",
+            // unquoted colon values
+            "secret: LEAK5" to "secret",
+            "password: hunter2" to "password",
+            "upload: session_token: abcdef0123456789xyz" to "upload",
+            // non-string JSON values under secret keys
+            "{\"password\": 12345678, \"code\": 3}" to "\"code\": 3",
+            "{\"token\":[\"LEAK6\"],\"ok\":true}" to "\"ok\":true",
+            "{\"credentials\":{\"id\":\"LEAK7\"},\"ok\":true}" to "\"ok\":true",
+            "{\n  \"secret_key\": [\n    \"LEAK8\"\n  ],\n  \"ok\": true\n}" to "\"ok\": true",
+            // double-escaped JSON
+            "body: \"{\\\\\\\"token\\\\\\\":\\\\\\\"LEAK9\\\\\\\"}\"" to "body:",
+            // fully percent-encoded presigned URL
+            "redirect=https%3A%2F%2Fb.s3.amazonaws.com%2Fk%3FX-Amz-Signature%3DLEAK10%26X-Amz-Credential%3DLEAK11" to "b.s3.amazonaws.com",
+            // multi-line string-to-sign (SigV4: four lines)
+            "StringToSign: AWS4-HMAC-SHA256\n20260101T000000Z\n20260101/us-east-1/s3/aws4_request\nLEAK12\nerror: upload failed" to "error: upload failed",
+        )
+        for ((input, kept) in cases) {
+            val out = CliUploader.scrubCliOutput(input)
+            assertFalse(Regex("LEAK\\d+|hunter2|12345678|abcdef0123456789xyz").containsMatchIn(out), "leaked: $out")
+            assertTrue(out.contains(kept), "lost '$kept': $out")
+        }
+    }
+
+    @Test fun `a multi-line canonical request is redacted through its payload hash and the next message is kept`() {
+        val out = CliUploader.scrubCliOutput(
+            "CanonicalRequest: PUT\n/bucket/key\nX-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=LEAKC1\n" +
+                "host:bucket.s3.amazonaws.com\nx-amz-content-sha256:UNSIGNED-PAYLOAD\n\nhost;x-amz-content-sha256\nLEAKHASH\n" +
+                "Caused by: request rejected",
+        )
+        assertFalse(out.contains("LEAK"), out)
+        assertTrue(out.contains("Caused by: request rejected"), out)
+    }
+
+    @Test fun `prose and benign colon or JSON values are unchanged`() {
+        for (prose in listOf(
+            "error: token expired",
+            "invalid token: expired",
+            "Key: some/object/path1",
+            "connecting to host:8080 at 12:30:00",
+            "retry 3 of 5: token refresh failed",
+            "x-amz-content-sha256:UNSIGNED-PAYLOAD",
+            "{\"count\": 3, \"items\": [1, 2], \"ok\": true}",
+            "foo-Expires=1700000000",
+        )) {
+            assertEquals(prose, CliUploader.scrubCliOutput(prose))
+        }
+    }
+
+    @Test fun `non-string JSON values handle nesting, brackets in strings, escaping and truncation`() {
+        val nested = CliUploader.scrubCliOutput("{\"meta\":{\"count\":2,\"token\":\"LEAKN1\"}}")
+        assertFalse(nested.contains("LEAKN1"), nested)
+        assertTrue(nested.contains("\"count\":2"), nested)
+        val bracketInString = CliUploader.scrubCliOutput("{\"token\":[\"a]b\",\"LEAKN2\"],\"ok\":1}")
+        assertFalse(bracketInString.contains("LEAKN2"), bracketInString)
+        assertTrue(bracketInString.contains("\"ok\":1"), bracketInString)
+        val escaped = CliUploader.scrubCliOutput("body=\"{\\\"token\\\":[\\\"LEAKN3\\\"],\\\"ok\\\":1}\"")
+        assertFalse(escaped.contains("LEAKN3"), escaped)
+        val unterminated = CliUploader.scrubCliOutput("{\"token\": [\"LEAKN4\", \"LEAKN5\"\nretry\nerror: x")
+        assertFalse(unterminated.contains("LEAKN"), unterminated)
+    }
+
+    @Test fun `a multi-line value whose key falls into the trimmed middle does not leak at the start of the tail`() {
+        // The key line sits just before the tail boundary at every offset in a range, so whichever line the tail starts
+        // at, a value line is never shown without having been redacted with its key.
+        for (pad in 0 until 120) {
+            val head = "start\n" + "h".repeat(2500) + "\n"
+            val filler = "f".repeat(pad) + "\n" + "warn: retrying\n".repeat(30)
+            for (block in listOf(
+                "token: Some(\n    \"LEAKT1\",\n)\n",
+                "\"secret\":\n    \"LEAKT2\"\n",
+                "\"token\": [\n  \"LEAKT3\"\n]\n",
+                "StringToSign: AWS4-HMAC-SHA256\n20260101T000000Z\nLEAKT4SCOPE\nLEAKT4HASH\n",
+            )) {
+                val out = CliUploader.scrubCliOutput(head + filler + block + "x".repeat(pad) + "\nerror: upload failed")
+                assertFalse(out.contains("LEAKT"), "pad=$pad leaked: ${out.takeLast(300)}")
+                assertTrue(out.endsWith("error: upload failed"), out.takeLast(200))
+            }
+        }
+    }
+
+    @Test fun `an over-long last line keeps its start instead of being dropped, without leaking a cut secret`() {
+        val appToken = "APPTOKEN0123456789abcdef"
+        // The last line is longer than the tail budget: it used to vanish entirely.
+        val longError = "error: upload failed: " + "d".repeat(1966) + appToken + " token=LEAKL1 " + "e".repeat(3000)
+        val out = CliUploader.scrubCliOutput("x".repeat(3000) + "\nwarn: retry\n" + longError, appToken)
+        assertTrue(out.contains("error: upload failed: ddd"), out.takeLast(200))
+        assertFalse(out.contains("LEAKL1"), out.takeLast(300))
+        // The app token straddles the 2000-char cut of that line: it must be masked before the cut, not leak a part.
+        assertFalse(out.contains("APPTOKEN0123"), out.takeLast(300))
+        // A single huge line is shortened, not dropped.
+        val single = CliUploader.scrubCliOutput("error: " + "z".repeat(10_000))
+        assertTrue(single.startsWith("error: zzz") && single.contains("output truncated"), single.take(50))
+    }
+
+    @Test(timeout = 120_000) fun `issue 131 passes are bounded-time and stack-safe on adversarial input`() {
+        for (nasty in listOf(
+            "%3F".repeat(300_000), "%3Fa%3D".repeat(150_000),
+            "\"token\":".repeat(100_000), "\"token\": [".repeat(100_000), "{\"token\":[\"x]".repeat(50_000),
+            "\\\\\\\"token\\\\\\\": 1".repeat(60_000), "\"" .repeat(500_000), "\"a\":\n".repeat(100_000),
+            "token: Some(\n".repeat(100_000), "token:\n" + " ".repeat(1_000_000) + "\"x\"",
+            "token:" + " ".repeat(1_000_000) + "x", "a:" + " ".repeat(500_000) + "Some(" + " ".repeat(500_000) + "x",
+            "x: " + "[".repeat(200_000), "{\"token\": [" + "\n  \"a\",".repeat(100_000),
+            "StringToSign:\n".repeat(100_000), "CanonicalRequest: x\n" + "line\n".repeat(200_000),
+            "secret: ".repeat(200_000), "token = ".repeat(200_000), "a".repeat(1_000_000) + ": " + "b".repeat(1_000_000),
+        )) {
+            var out: String? = null
+            val t = Thread(null, { out = CliUploader.scrubCliOutput(nasty) }, "small-stack-131", 256 * 1024)
+            val start = System.nanoTime()
+            t.start(); t.join()
+            assertTrue((System.nanoTime() - start) / 1_000_000 < 10_000, "slow on ${nasty.take(20)}")
+            assertTrue(out != null, "scrub threw on ${nasty.take(20)}")
+        }
+    }
+
+    // ── Review findings on the #131 change ──
+
+    @Test fun `unquoted secret cut by the head trim is still redacted`() {
+        val out = CliUploader.scrubCliOutput("e".repeat(3982) + " token: abcdefghijklmnopqrstuvwxyzABCDEF" + "z".repeat(100) + "\nend\n" + "t".repeat(2100))
+        assertFalse(out.contains("abcdefghij"), out.take(4100).takeLast(200))
+    }
+
+    @Test fun `JSON value scanner uses backslash parity and does not stop a hex value at its first letter`() {
+        val parity = CliUploader.scrubCliOutput("{\"tokens\": [\"a\\\\\", \"x]y\", \"SECRETZ\"], \"ok\": 1}")
+        assertFalse(parity.contains("SECRETZ"), parity)
+        assertTrue(parity.contains("\"ok\": 1"), parity)
+        val hex = CliUploader.scrubCliOutput("{\"token\": 9f8e7d6c5b4a39281706f5e4d3c2b1a0, \"ok\": 1}")
+        assertFalse(hex.contains("f8e7d6"), hex)
+        assertTrue(hex.contains("\"ok\": 1"), hex)
+    }
+
+    @Test fun `Debug arrays, nested wrappers and punctuation in passwords are redacted`() {
+        for (input in listOf(
+            "Creds {\n    tokens: [\n        \"LEAKV\",\n    ],\n}",
+            "Creds {\n    token: Some(\n        Token(\n            \"LEAKNT\",\n        ),\n    ),\n}",
+            "Key { signing_key: [12, 34, 56], id: 1 }",
+            "password: abc;defGH(x)LEAKSP",
+            "Resp { token: Some(LEAK123456), code: 3 }",
+        )) {
+            val out = CliUploader.scrubCliOutput(input)
+            assertFalse(Regex("LEAK|12, 34").containsMatchIn(out), out)
+        }
+        assertTrue(CliUploader.scrubCliOutput("Key { signing_key: [12, 34, 56], id: 1 }").contains("id: 1"))
+    }
+
+    @Test fun `double-encoded queries and a literal question mark with an encoded equals are redacted`() {
+        for (input in listOf(
+            "u=https%253A%252F%252Fb%252Fk%253FX-Amz-Signature%253DLEAKDE",
+            "https://b/k?X-Amz-Signature%3DLEAKEQ",
+        )) {
+            val out = CliUploader.scrubCliOutput(input)
+            assertFalse(out.contains("LEAK"), out)
+        }
+    }
+
+    @Test fun `anyhow-style summary lines keep their diagnostics`() {
+        for (line in listOf(
+            "error: failed to fetch upload credentials: 503 Service Unavailable",
+            "error: invalid app token: ApplicationNotFoundError",
+            "error: upload failed: signature: SignatureDoesNotMatch",
+            "error: failed to refresh token: https://api.bugsee.com/v1/apps: connection refused",
+            "error: client secret: not set",
+            "assertion failed: token == expected",
+        )) {
+            assertEquals(line, CliUploader.scrubCliOutput(line))
+        }
+    }
+
+    @Test fun `an unterminated secret body stops before the next message`() {
+        val out = CliUploader.scrubCliOutput(
+            "body: {\"credentials\": {\"region\": \"LEAKR\"\nWARN retrying\nerror: upload failed: 503 Service Unavailable",
+        )
+        assertFalse(out.contains("LEAKR"), out)
+        assertTrue(out.contains("WARN retrying"), out)
+        assertTrue(out.endsWith("error: upload failed: 503 Service Unavailable"), out)
+    }
+
+    @Test fun `multi-line secret fields stop at log lines and do not swallow after a closed quoted value`() {
+        val tracing = CliUploader.scrubCliOutput("StringToSign: AWS4-HMAC-SHA256\n  WARN bugsee_cli::upload: backoff 2s\n> Task :app:x")
+        assertTrue(tracing.contains("WARN bugsee_cli::upload: backoff 2s") && tracing.contains("> Task :app:x"), tracing)
+        val quoted = CliUploader.scrubCliOutput("CanonicalRequest: 'PUT /b/k'\nretrying upload (attempt 2 of 5)")
+        assertTrue(quoted.contains("retrying upload (attempt 2 of 5)"), quoted)
+        val emptyHeader = CliUploader.scrubCliOutput(
+            "CanonicalRequest: PUT\n/b/k\nq=1\nhost:b\nx-amz-meta-empty:\nx-amz-checksum:X\n\nhost\nLEAKHASH2\nerror: x",
+        )
+        assertFalse(emptyHeader.contains("LEAKHASH2"), emptyHeader)
+        assertTrue(emptyHeader.endsWith("error: x"), emptyHeader)
+    }
+
+    @Test fun `output starting with a newline and one long line is not repeated`() {
+        val out = CliUploader.scrubCliOutput("\n" + "q".repeat(10_000))
+        assertTrue(out.length < 2100, "length ${out.length}")
+    }
+
+    @Test fun `re-review findings - escape level, always-secret keys, Vec of structs, list prefixes`() {
+        // Twice-escaped JSON: the quote prefix is 3 backslashes, escape level 2.
+        val twice = CliUploader.scrubCliOutput("body: \"{\\\\\\\"token\\\\\\\":[\\\\\\\"a]b\\\\\\\",\\\\\\\"LEAKL2\\\\\\\"],\\\\\\\"ok\\\\\\\":1}\"")
+        assertFalse(twice.contains("LEAKL2"), twice)
+        for (input in listOf(
+            "Config { password: CorrectHorseBatteryStaple, secret: MySecretValue }",
+            "Config { password: 123 }",
+            "Config {\n    tokens: [\n        Token {\n            value: \"LEAKVS\",\n        },\n    ],\n}",
+            "[token: abc123def]",
+            "- password: hunter2",
+            "password: <hunter2LEAKLT",
+        )) {
+            val out = CliUploader.scrubCliOutput(input)
+            assertFalse(Regex("LEAK|CorrectHorse|MySecret|: 123|abc123def|hunter2").containsMatchIn(out), out)
+        }
+        // The summary line after an unterminated value at column 0 still survives.
+        val summary = CliUploader.scrubCliOutput("Config {\n    tokens: [\n        \"LEAKX\",\nerror: upload failed (503)")
+        assertFalse(summary.contains("LEAKX"), summary)
+        assertTrue(summary.endsWith("error: upload failed (503)"), summary)
+        assertEquals("error: client secret: not set", CliUploader.scrubCliOutput("error: client secret: not set"))
+        assertEquals("password: <PASSWORD>", CliUploader.scrubCliOutput("password: <PASSWORD>"))
+    }
 }
