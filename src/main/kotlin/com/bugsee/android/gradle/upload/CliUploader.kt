@@ -332,12 +332,15 @@ internal object CliUploader {
         "\\b(StringToSign|SignatureProvided|AWSAccessKeyId|CanonicalRequest|SecretAccessKey|SessionToken)\\b[ \\t]*[:=][^\\r\\n]*",
         RegexOption.IGNORE_CASE,
     )
-    // `\\{0,3}"`: the quotes of a body logged through one or two layers of string escaping (`\"`, `\\\"`).
+    // `\\{0,3}"`: the quotes of a body logged through one or two layers of string escaping (`\"`, `\\\"`). The key
+    // may hold JSON `\uXXXX` escapes (`"app\u005ftoken"`, also escaped again inside an escaped body); it is judged on its decoded text by [isSensitiveJsonKey],
+    // see [scrubJsonStringPairs]. Group 1 is the key, group 2 the value.
+    private const val JSON_KEY_CHARS = "(?:[^\"\\\\\\r\\n]|\\\\{1,4}u[0-9A-Fa-f]{4})"
     private val CLI_SECRET_JSON_PAIR = Regex(
-        "\\\\{0,3}\"([^\"\\\\\\r\\n]*(?:${BundleUploader.SENSITIVE_KEY_PATTERN})[^\"\\\\\\r\\n]*)\\\\{0,3}\"\\s*:\\s*" +
-            "\\\\{0,3}\"[^\"\\\\\\r\\n]*+(?:\\\\.[^\"\\\\\\r\\n]*+)*+\"?",
-        RegexOption.IGNORE_CASE,
+        "\\\\{0,3}\"($JSON_KEY_CHARS++)\\\\{0,3}\"\\s*+:\\s*+" +
+            "(\\\\{0,3}\"[^\"\\\\\\r\\n]*+(?:\\\\.[^\"\\\\\\r\\n]*+)*+\"?)",
     )
+    private val JSON_UNICODE_ESCAPE = Regex("\\\\{1,4}u([0-9A-Fa-f]{4})")
     // tracing-subscriber may colour its output even on a pipe; escapes split `key=value` pairs.
     private val ANSI_ESCAPE = Regex("\\u001B\\[[0-9;:?]*[A-Za-z]")
     // `key=value` / `key = value` (bare, double- or single-quoted, escaped quotes included) and Debug-style
@@ -375,6 +378,12 @@ internal object CliUploader {
     private val ALWAYS_SECRET_NAME = Regex("passw|passphrase|secret", RegexOption.IGNORE_CASE)
     private const val CREDENTIAL_LIKE_LENGTH = 16
     private val NOT_A_CREDENTIAL_VALUE = Regex("[1-5]\\d\\d|[A-Z][a-z]++(?:[A-Z][a-z]*+)++|.*://.*")
+    // Counters and sizes named after a credential (`token_count: 5`, `key_len: 32`) are diagnostics, not secrets.
+    private val COUNTER_KEY = Regex("[_.-](?:count|len|length|size)$", RegexOption.IGNORE_CASE)
+    // The rest of a password / secret field after its first blank (`password: hunter two`), up to the end of the line
+    // or a `,`; a closing `}` / `)` / `]` of an inline Debug struct is left in place.
+    private val FIELD_REST = Regex("[^,\\r\\n]*+")
+    private val STRUCT_CLOSE_SUFFIX = Regex("[ \\t]*+[})\\]]++[ \\t]*+$")
     private val PLACEHOLDER_VALUE = Regex("<(?:redacted|[A-Za-z_][A-Za-z0-9_-]{0,63})>.*")
 
     // A URL-encoded URL (a redirect target, a value passed through a query encoder) hides its query string from
@@ -397,10 +406,13 @@ internal object CliUploader {
     // (`error: `, `warning: `, `Caused by: `), a tracing level (`  WARN bugsee_cli::upload: …`), Gradle's `> Task`,
     // a timestamped line or a bracketed prefix (`[INFO]`). Canonical header lines (`host:bucket`, `x-amz-meta-empty:`,
     // no blank after the colon), SigV4's `20260101T000000Z` and pretty JSON lines (`"…`, `[`, `]`) do not match.
-    private val NEW_MESSAGE_LINE = Regex(
-        "^[ \\t]*+(?:[A-Za-z][\\w.-]{0,63}(?:[ \\t]+by)?:[ \\t]|(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\\b|> Task |" +
-            "\\d{4}-\\d{2}-\\d{2}[T ]|\\[[\\w .:-]{1,40}\\])",
-    )
+    // A bracketed prefix needs text after it (`[INFO] …`, `[12:00:01] …`), so a nested JSON array line (`[5],`) is not one.
+    private const val LOG_LINE_PREFIX =
+        "(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\\b|> Task |\\d{4}-\\d{2}-\\d{2}[T ]|\\[[\\w .:-]{1,40}\\][ \\t]+\\S"
+    private val NEW_MESSAGE_LINE = Regex("^[ \\t]*+(?:[A-Za-z][\\w.-]{0,63}(?:[ \\t]+by)?:[ \\t]|$LOG_LINE_PREFIX)")
+    // Unmistakable log lines (tracing levels, `> Task`, timestamps, `[PREFIX] …`), whatever their indent: a
+    // tracing-subscriber line is indented (`  WARN bugsee_cli::…`) and must still end an unclosed container.
+    private val LOG_LINE = Regex("^[ \\t]*+(?:$LOG_LINE_PREFIX)")
     // A field whose value is a quoted string closed on the field line has no continuation lines.
     private val CLOSED_QUOTED_FIELD_VALUE = Regex("[:=][ \\t]*+(?:\"[^\"]*\"|'[^']*')")
     private const val MAX_STRING_TO_SIGN_CONTINUATION = 3
@@ -427,14 +439,43 @@ internal object CliUploader {
     // JSON or Debug string escapes them once or twice), group 2 the key. Attempts start only at a quote and scan at
     // most 128 key chars, so the search is linear.
     private val JSON_KEY_BEFORE_NON_STRING =
-        Regex("(\\\\{0,3})\"([^\"\\\\\\r\\n]{1,128}+)\\1\"\\s{0,64}+:\\s{0,64}+(?=[\\[{0-9-])")
+        Regex("(\\\\{0,3})\"($JSON_KEY_CHARS{1,128}+)\\1\"\\s{0,64}+:\\s{0,64}+(?=[\\[{0-9-])")
     private const val MAX_JSON_VALUE_SCAN = 16_384
-    private const val MAX_JSON_NUMBER_SCAN = 256
-    private const val MAX_BACKSLASH_RUN = 64
     private const val NEW_MESSAGE_LOOKAHEAD = 200
+    // Total chars the bracket scanner may spend looking past a log line for the container's real end, per output:
+    // beyond it, an unclosed container ends at the first log line without the look-ahead, which keeps the whole pass
+    // linear on output made of many unclosed containers.
+    private const val JSON_SCAN_BUDGET = 4_000_000
 
     private fun isSensitiveKey(key: String): Boolean =
         key.equals("expires", ignoreCase = true) || SENSITIVE_KEY.containsMatchIn(key)
+
+    /** [SENSITIVE_KEY] on a JSON key with its `\uXXXX` escapes decoded (`app\u005ftoken` is `app_token`). */
+    private fun isSensitiveJsonKey(rawKey: String): Boolean =
+        SENSITIVE_KEY.containsMatchIn(rawKey.replace(JSON_UNICODE_ESCAPE) { it.groupValues[1].toInt(16).toChar().toString() })
+
+    /**
+     * Replaces the string value under every credential-named JSON key ([CLI_SECRET_JSON_PAIR]) with `<redacted>`. A
+     * pair with a benign key is skipped key-only, so an escaped body inside its value (`"body":"{\"token\":…}"`) is
+     * still searched.
+     */
+    private fun scrubJsonStringPairs(text: String): String {
+        val out = StringBuilder(text.length)
+        var pos = 0
+        while (pos < text.length) {
+            val m = CLI_SECRET_JSON_PAIR.find(text, pos) ?: break
+            val key = m.groups[1]!!
+            if (isSensitiveJsonKey(key.value)) {
+                out.append(text, pos, m.range.first).append('"').append(key.value).append("\":\"<redacted>\"")
+                pos = m.range.last + 1
+            } else {
+                out.append(text, pos, key.range.last + 1)
+                pos = key.range.last + 1
+            }
+        }
+        out.append(text, pos, text.length)
+        return out.toString()
+    }
 
     /**
      * Replaces the value of every credential-named `key=value` / `key: "value"` pair with `<redacted>`.
@@ -473,11 +514,18 @@ internal object CliUploader {
             val credentialLike = value.length >= CREDENTIAL_LIKE_LENGTH || value.any(Char::isDigit)
             // A password / secret key is redacted whatever the value looks like (`CorrectHorseBatteryStaple`, `123`);
             // only a `<PLACEHOLDER>` or an already-redacted value is kept (not any value starting with `<`).
-            val redact = SECRET_NAME.containsMatchIn(key) && !PLACEHOLDER_VALUE.matches(value) &&
-                if (ALWAYS_SECRET_NAME.containsMatchIn(key)) true else credentialLike && !NOT_A_CREDENTIAL_VALUE.matches(value)
+            val alwaysSecret = ALWAYS_SECRET_NAME.containsMatchIn(key)
+            val redact = SECRET_NAME.containsMatchIn(key) && !COUNTER_KEY.containsMatchIn(key) &&
+                !PLACEHOLDER_VALUE.matches(value) &&
+                if (alwaysSecret) true else credentialLike && !NOT_A_CREDENTIAL_VALUE.matches(value)
             if (redact) {
                 out.append(text, pos, m.groups[1]!!.range.first).append(key).append(": <redacted>")
                 pos = m.range.last + 1
+                // Not after `:`: in an error chain (`error: secret: not found in keychain`) the rest is the message.
+                if (alwaysSecret && !text.substring(m.range.first, m.groups[1]!!.range.first).trimEnd().endsWith(':')) {
+                    val rest = FIELD_REST.find(text, pos)!!.value
+                    pos += rest.length - (STRUCT_CLOSE_SUFFIX.find(rest)?.value?.length ?: 0)
+                }
             } else {
                 val keyEnd = m.groups[1]!!.range.last + 1
                 out.append(text, pos, keyEnd)
@@ -496,11 +544,17 @@ internal object CliUploader {
             val m = MULTILINE_SECRET_FIELD.find(text, pos) ?: break
             out.append(text, pos, m.range.first).append(m.groupValues[1]).append(": <redacted>")
             val canonical = m.groupValues[1].startsWith("canonical", ignoreCase = true)
+            // Whether the first line of the value (SigV4 algorithm / HTTP method) sits on the field line itself.
+            val inlineFirstLine = m.value.substringAfter(':', m.value.substringAfter('=')).isNotBlank()
             val maxLines = when {
                 CLOSED_QUOTED_FIELD_VALUE.containsMatchIn(m.value) -> 0
                 canonical -> MAX_CANONICAL_REQUEST_CONTINUATION
-                else -> MAX_STRING_TO_SIGN_CONTINUATION
+                inlineFirstLine -> MAX_STRING_TO_SIGN_CONTINUATION
+                else -> MAX_STRING_TO_SIGN_CONTINUATION + 1
             }
+            // A canonical request's query line (after method and path) is blank when there is no query; that blank is
+            // not the separator before the signed headers.
+            val queryLine = if (inlineFirstLine) 2 else 3
             // `end` always sits on a line terminator (or the end of the text); swallowed lines are dropped whole and
             // the terminator in front of the first kept line stays.
             var end = m.range.last + 1
@@ -511,8 +565,10 @@ internal object CliUploader {
                 val newline = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
                 val lineEnd = if (newline > lineStart && text[newline - 1] == '\r') newline - 1 else newline
                 val line = text.substring(lineStart, lineEnd)
-                if (line.isBlank()) {
-                    // SigV4's string-to-sign has no blank line; a canonical request has exactly one.
+                if (line.isBlank() && canonical && lines + 1 == queryLine) {
+                    // the empty query line: part of the request
+                } else if (line.isBlank()) {
+                    // SigV4's string-to-sign has no blank line; a canonical request has exactly one separator.
                     if (!canonical || linesAfterBlank >= 0) break
                     linesAfterBlank = 0
                 } else if (NEW_MESSAGE_LINE.containsMatchIn(line)) {
@@ -550,7 +606,7 @@ internal object CliUploader {
     }
 
     /** Redacts an array under an unquoted credential-named Debug / config key; see [UNQUOTED_KEY_BEFORE_ARRAY]. */
-    private fun scrubUnquotedKeyArrays(text: String): String {
+    private fun scrubUnquotedKeyArrays(text: String, budget: ScanBudget): String {
         val out = StringBuilder(text.length)
         var pos = 0
         while (pos < text.length) {
@@ -558,7 +614,7 @@ internal object CliUploader {
             val valueStart = m.range.last + 1
             if (SECRET_NAME.containsMatchIn(m.groupValues[1])) {
                 out.append(text, pos, valueStart).append("<redacted>")
-                pos = nonStringValueEnd(text, valueStart, escapes = 0)
+                pos = nonStringValueEnd(text, valueStart, escapes = 0, budget = budget)
             } else {
                 val keyEnd = m.groups[1]!!.range.last + 1
                 out.append(text, pos, keyEnd)
@@ -570,16 +626,16 @@ internal object CliUploader {
     }
 
     /** Redacts a number, array or object under a credential-named JSON key; see [JSON_KEY_BEFORE_NON_STRING]. */
-    private fun scrubJsonNonStringValues(text: String): String {
+    private fun scrubJsonNonStringValues(text: String, budget: ScanBudget): String {
         val out = StringBuilder(text.length)
         var pos = 0
         while (pos < text.length) {
             val m = JSON_KEY_BEFORE_NON_STRING.find(text, pos) ?: break
             val valueStart = m.range.last + 1
             out.append(text, pos, valueStart)
-            if (SENSITIVE_KEY.containsMatchIn(m.groupValues[2])) {
+            if (isSensitiveJsonKey(m.groupValues[2])) {
                 out.append("\"<redacted>\"")
-                pos = nonStringValueEnd(text, valueStart, escapes = escapeLevel(m.groupValues[1].length))
+                pos = nonStringValueEnd(text, valueStart, escapeLevel(m.groupValues[1].length), budget)
             } else {
                 // Keep scanning inside the value: a benign key's object can still hold credential-named keys.
                 pos = valueStart
@@ -589,40 +645,56 @@ internal object CliUploader {
         return out.toString()
     }
 
+    /** Remaining look-ahead of the bracket scanner for one [scrubCliOutput] call; see [JSON_SCAN_BUDGET]. */
+    private class ScanBudget(var remaining: Int = JSON_SCAN_BUDGET)
+
     /**
-     * End (exclusive) of the value starting at [start]: a number-like run (to the next blank, `,`, `}` or `]`; a hex
-     * digest is not cut at its first letter), or an array / object. Brackets inside strings are ignored. An array /
-     * object that is not closed ends before the first line that starts a new message ([NEW_MESSAGE_LINE], indented no
-     * deeper than the key's line: the CLI's summary `error:` line must survive a truncated body), else after [MAX_JSON_VALUE_SCAN] chars at the end of the
-     * text: redacting too much beats leaking the rest of a credential array.
+     * End (exclusive) of the value starting at [start]: a scalar (to the next blank, `,`, `}` or `]`; a hex digest is
+     * not cut at its first letter, and a long one is not cut at all), or an array / object, found by syntax: brackets
+     * inside strings are ignored. Only when the container does not close within [MAX_JSON_VALUE_SCAN] chars does it end
+     * at a log line instead: the first line that is [LOG_LINE], or a `word: ` message ([NEW_MESSAGE_LINE]) indented no
+     * deeper than the key's line (a pretty-printed struct's own `value: "…"` lines are deeper). With no such line it
+     * runs to the end of the text: redacting too much beats leaking the rest of a credential array. The CLI's summary
+     * `error:` line is a log line, so it survives a truncated body.
      */
-    private fun nonStringValueEnd(text: String, start: Int, escapes: Int): Int {
+    private fun nonStringValueEnd(text: String, start: Int, escapes: Int, budget: ScanBudget): Int {
         if (text[start] != '[' && text[start] != '{') {
             var i = start
-            val limit = minOf(text.length, start + MAX_JSON_NUMBER_SCAN)
-            while (i < limit && !text[i].isWhitespace() && text[i] != ',' && text[i] != '}' && text[i] != ']') i++
+            while (i < text.length && !text[i].isWhitespace() && text[i] != ',' && text[i] != '}' && text[i] != ']') i++
             return i
         }
         val limit = minOf(text.length, start + MAX_JSON_VALUE_SCAN)
         val newMessage = NEW_MESSAGE_LINE.toPattern().matcher(text)
-        // The value's own lines (pretty Debug of a `Vec` of structs: `value: "…"`) are indented deeper than its key; a
-        // following message (the summary `error:` line, a tracing line) is not.
+        val logLine = LOG_LINE.toPattern().matcher(text)
         val keyIndent = indentAt(text, text.lastIndexOf('\n', start - 1) + 1)
+        var firstLogLine = -1
         var depth = 0
         var inString = false
-        for (i in start until limit) {
+        var i = start
+        while (i < limit) {
             when (text[i]) {
                 '"' -> if (isStringDelimiter(text, i, escapes)) inString = !inString
                 '[', '{' -> if (!inString) depth++
-                ']', '}' -> if (!inString && --depth == 0) return i + 1
-                '\n' -> if (indentAt(text, i + 1) <= keyIndent &&
-                    newMessage.region(i + 1, minOf(text.length, i + 1 + NEW_MESSAGE_LOOKAHEAD)).lookingAt()
-                ) {
-                    return i
+                ']', '}' -> if (!inString && --depth == 0) {
+                    budget.remaining -= i - start
+                    return i + 1
+                }
+                '\n' -> if (firstLogLine < 0) {
+                    val to = minOf(text.length, i + 1 + NEW_MESSAGE_LOOKAHEAD)
+                    if (logLine.region(i + 1, to).lookingAt() ||
+                        (indentAt(text, i + 1) <= keyIndent && newMessage.region(i + 1, to).lookingAt())
+                    ) {
+                        firstLogLine = i
+                        // Out of look-ahead budget: settle for the log line without checking whether the container
+                        // closes later.
+                        if (budget.remaining <= 0) break
+                    }
                 }
             }
+            i++
         }
-        return text.length
+        budget.remaining -= i - start
+        return if (firstLogLine >= 0) firstLogLine else text.length
     }
 
     /** Leading blanks of the line starting at [lineStart], counted up to [NEW_MESSAGE_LOOKAHEAD]. */
@@ -650,7 +722,8 @@ internal object CliUploader {
      */
     private fun isStringDelimiter(text: String, index: Int, escapes: Int): Boolean {
         var run = 0
-        while (run < MAX_BACKSLASH_RUN && index - run - 1 >= 0 && text[index - run - 1] == '\\') run++
+        // The whole run: each backslash precedes at most one quote, so counting it in full stays linear overall.
+        while (index - run - 1 >= 0 && text[index - run - 1] == '\\') run++
         return run % (1 shl (escapes + 1)) == (1 shl escapes) - 1
     }
 
@@ -689,16 +762,17 @@ internal object CliUploader {
     internal fun scrubCliOutput(text: String, appToken: String? = null): String {
         // Passes that need the whole text run before head/tail trimming: a cut could split what they match, or drop
         // a key line into the middle and leave its value at the start of the tail.
+        val budget = ScanBudget()
         val whole = BundleUploader.redactBeforeCut(ANSI_ESCAPE.replace(text, ""), appToken)
             .let(::redactMultiLineSecretFields)
             .let(::scrubMultiLineKeyValues)
-            .let(::scrubJsonNonStringValues)
-            .let(::scrubUnquotedKeyArrays)
+            .let { scrubJsonNonStringValues(it, budget) }
+            .let { scrubUnquotedKeyArrays(it, budget) }
             // Before the cut too: its credential heuristic (length, digits) is not prefix-safe.
             .let(::scrubUnquotedColonPairs)
         return BundleUploader.scrubForLog(headAndTail(whole), appToken)
             .replace(CLI_SECRET_FIELD) { "${it.groupValues[1]}: <redacted>" }
-            .replace(CLI_SECRET_JSON_PAIR, "\"$1\":\"<redacted>\"")
+            .let(::scrubJsonStringPairs)
             .replace(PERCENT_ENCODED_QUERY) {
                 if (PERCENT_ENCODED_EQUALS.containsMatchIn(it.groupValues[2])) "${it.groupValues[1]}<redacted>" else it.value
             }

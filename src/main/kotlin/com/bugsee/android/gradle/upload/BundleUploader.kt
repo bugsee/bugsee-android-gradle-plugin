@@ -322,7 +322,8 @@ internal object BundleUploader {
      * The passes of [scrubForLog] that must see the whole text, because a cut (its own length cap, or the CLI
      * output's head/tail trimming) could split what they match: the [appToken] (a half token no longer matches
      * exactly), a `user:pass@` userinfo (a partial password with no `@` to anchor on) and a credential-named XML
-     * element (a multi-line body whose opening tag was cut off). Idempotent.
+     * element (a multi-line body whose opening tag was cut off). Not idempotent: a second run can redact more (the
+     * first run's `<redacted>` marker can put a new element boundary next to text it had kept).
      */
     internal fun redactBeforeCut(text: String, appToken: String?): String {
         val masked = if (!appToken.isNullOrEmpty()) text.replace(appToken, maskAppToken(appToken)) else text
