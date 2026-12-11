@@ -99,6 +99,23 @@ class ProjectAccessTest {
     }
 
     @Test
+    fun targetProjectFallsBackToGetDependencyProjectWithoutGetPath() {
+        val root = ProjectBuilder.builder().withName("r6").withProjectDir(tmp.newFolder("r6")).build()
+        ProjectBuilder.builder().withName("lib").withProjectDir(tmp.newFolder("r6", "lib")).withParent(root).build()
+        val app = ProjectBuilder.builder().withName("app").withProjectDir(tmp.newFolder("r6", "app")).withParent(root).build()
+        app.configurations.create("implementation")
+        val dep = app.dependencies.project(mapOf("path" to ":lib")) as ProjectDependency
+
+        // Gradle 8.7-8.10 (the supported floor) has no ProjectDependency.getPath(). The tests run
+        // on a newer Gradle that has it, so hide it to exercise the reflective
+        // getDependencyProject() fallback those versions take.
+        val resolved = ProjectDependencyCompat.targetProject(app, dep, isolatedProjects = false) { null }
+        assertNotNull(resolved, "without getPath() the sibling is resolved via getDependencyProject()")
+        assertEquals(":lib", resolved.path)
+        assertNull(ProjectDependencyCompat.targetProject(app, dep, isolatedProjects = true) { null })
+    }
+
+    @Test
     fun targetProjectResolvesNestedAbsolutePathFromANonRootProject() {
         val root = ProjectBuilder.builder().withName("r5").withProjectDir(tmp.newFolder("r5")).build()
         val libs = ProjectBuilder.builder().withName("libs").withProjectDir(tmp.newFolder("r5", "libs")).withParent(root).build()
@@ -107,8 +124,8 @@ class ProjectAccessTest {
         app.configurations.create("implementation")
         val dep = app.dependencies.project(mapOf("path" to ":libs:core")) as ProjectDependency
 
-        // The wrapper's Gradle (8.7) has no ProjectDependency.getPath(), so inject it to exercise the
-        // findProject(path) branch used on Gradle 8.11+.
+        // Gradle 8.7-8.10 (the supported floor) has no ProjectDependency.getPath(), so inject it to
+        // exercise the findProject(path) branch used on Gradle 8.11+ whatever Gradle runs the tests.
         val viaPath = ProjectDependencyCompat.targetProject(app, dep, isolatedProjects = false) { ":libs:core" }
         assertEquals(":libs:core", viaPath?.path)
         assertNull(ProjectDependencyCompat.targetProject(app, dep, isolatedProjects = true) { ":libs:core" })

@@ -9,7 +9,7 @@ secrets and the release gate follow the same conventions as
 |---|---|---|---|---|
 | `pr.yml` (`unit`, `compose`, `integration shard n/N`, `build.sh --full`) | PR → `main` / `release` | — | `false` | `scripts/build.sh --full` as parallel jobs: `unit` (`--unit`: root build + buildSrc tests, then the real-binary CLI contract tests), `compose` (`--compose`: Compose variant matrix) and the TestKit suite in `integration` shards (`--integration <n>`). The `build.sh --full` job is their aggregate and keeps the check name; it fails unless every piece succeeded |
 | `codeql.yml` | PR / push `main`, `release`; weekly | — | — | CodeQL advanced setup: `java-kotlin` (manual `gradlew assemble -x test`), `actions`, `c-cpp`. Replaces the default setup, which must be turned off |
-| `pr.yml` (`integration (gradle …, agp …, kotlin …)`) | PR → `main` / `release` | — | `false` | The TestKit suite on newer toolchains, one job per row of the `toolchain` matrix (Gradle 9.0.0 / AGP 8.13.2 / Kotlin 2.2.20, Gradle 9.8.0 / AGP 9.4.1 / Kotlin 2.3.20) |
+| `pr.yml` (`integration (gradle …, agp …, kotlin …)`) | PR → `main` / `release` | — | `false` | The TestKit suite on other toolchains, one job per row of the `toolchain` matrix (Gradle 8.7 / AGP 8.6.0 / Kotlin 2.1.0 — the declared minimums, Gradle 9.0.0 / AGP 8.13.2 / Kotlin 2.2.20, Gradle 9.8.0 / AGP 9.4.1 / Kotlin 2.3.20) |
 | `pr.yml` (`windows`) | PR → `main` / `release` | — | `false` | On `windows-latest`: `CliBinaryResolverTest`, `CliUploaderTest`, and `BuildTypeGatingTest` + `ToolchainMatrixTest` as the TestKit smoke (pre-built plugin jar, no `clean`). Not run off Windows, so do not make it a required check until it has been seen green |
 | `scheduled.yml` | weekly + manual | — | `false` | Compose variant matrix on the newest stable patch of each claimed Kotlin line (2.1 - 2.4) and the newest stable overall (`-Pbugsee.matrix.extraKotlin`); fails for a Kotlin line no variant claims, or when a lookup finds nothing |
 | `deploy-staging.yml` | push to `main` | `staging` | `false` | `build.sh` + `deploy.sh` — `<version>-SNAPSHOT` to the Central snapshot repository, unsigned |
@@ -43,7 +43,8 @@ release build) the whole suite runs as before.
 ## Toolchain matrix
 
 `integrationTest` takes three optional Gradle properties, all forwarded to the fixtures by
-`FixtureProject` (unset = the declared minimums, Gradle 8.7 / AGP 8.6.0 / Kotlin 2.1.0):
+`FixtureProject` (unset = the wrapper's Gradle 8.14.8 with the declared minimum AGP 8.6.0 / Kotlin 2.1.0;
+the declared Gradle floor, 8.7, runs as a `toolchain` leg in `pr.yml`):
 
 ```
 ./gradlew integrationTest -Pbugsee.it.gradleVersion=9.8.0 -Pbugsee.it.agpVersion=9.4.1 -Pbugsee.it.kotlinVersion=2.3.20
@@ -61,6 +62,9 @@ release build) the whole suite runs as before.
   version, so a request bumped by conflict resolution, `2.2.0 -> 2.2.10`, fails).
 - The legs fetch the pinned `bugsee-cli` through `.github/actions/fetch-bugsee-cli` (shared with the
   `unit` job) and fail if `NativeMergedLibsE2ETest` was skipped.
+- `NativeMergedLibsE2ETest` needs the real `bugsee-cli` (`BUGSEE_CLI_BIN`), which only the `unit` job and the
+  toolchain legs fetch; in the `integration` shard jobs it skips, by design, and the aggregate does not count that as
+  a failure.
 - `.gitattributes` pins `gradlew` and `*.sh` to LF (and `*.bat` to CRLF): Git for Windows would
   otherwise check them out with CRLF and bash would fail on `gradlew`.
 

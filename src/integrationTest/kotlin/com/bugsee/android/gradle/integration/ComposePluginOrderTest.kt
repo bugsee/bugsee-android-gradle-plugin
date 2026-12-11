@@ -27,14 +27,14 @@ class ComposePluginOrderTest {
 
     /**
      * The fixture pins its own toolchain (AGP 8.6 with the Kotlin line under test, which is also what
-     * Compose compiler 1.5.15 needs), so the Gradle/AGP/Kotlin matrix legs cannot run it.
+     * Compose compiler 1.5.15 needs), so only the default lane and the declared-minimums (Gradle 8.7)
+     * leg can run it.
      */
     @Before
-    fun defaultToolchainOnly() {
+    fun defaultOrMinimumToolchainOnly() {
         assumeTrue(
-            "compose-pipeline runs on the default toolchain only",
-            FixtureProject.gradleVersion == null && FixtureProject.agpVersion == null &&
-                FixtureProject.kotlinVersion == null,
+            "compose-pipeline runs on the default or the declared-minimums toolchain only",
+            FixtureProject.onDefaultOrMinimumToolchain,
         )
     }
 

@@ -17,8 +17,12 @@ class MinimumVersionsIntegrationTest {
     @Test
     fun `AGP below the minimum fails with a readable message, not a linkage error`() {
         // The fixture pins AGP 7.4.2 on purpose and that AGP cannot run on the newer Gradles of the
-        // toolchain matrix (it would fail before the plugin applies), so only the default lane runs it.
-        assumeTrue("old-agp runs on the default toolchain only", FixtureProject.gradleVersion == null)
+        // toolchain matrix (it would fail before the plugin applies), so only the default lane and the
+        // declared-minimums (Gradle 8.7) leg run it.
+        assumeTrue(
+            "old-agp runs on the wrapper's Gradle or the Gradle floor only",
+            FixtureProject.onDefaultOrMinimumGradle,
+        )
         val fixture = FixtureProject.materialize("old-agp", temp.newFolder("old-agp"), toolchainOverrides = false)
 
         val out = fixture.buildAndFail(null, "help").output
@@ -29,7 +33,10 @@ class MinimumVersionsIntegrationTest {
 
     @Test
     fun `AGP below the minimum fails readably when Bugsee is applied before the Android plugin`() {
-        assumeTrue("old-agp runs on the default toolchain only", FixtureProject.gradleVersion == null)
+        assumeTrue(
+            "old-agp runs on the wrapper's Gradle or the Gradle floor only",
+            FixtureProject.onDefaultOrMinimumGradle,
+        )
         val fixture = FixtureProject.materialize("old-agp", temp.newFolder("old-agp-bugsee-first"), toolchainOverrides = false)
         // Same fixture, plugins listed the other way round: the `android` extension does not exist
         // yet when the Bugsee plugin applies, so the AGP half of the check has to run later.
