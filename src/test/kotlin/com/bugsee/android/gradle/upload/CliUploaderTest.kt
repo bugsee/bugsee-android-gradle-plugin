@@ -1731,10 +1731,15 @@ class CliUploaderTest {
         // Escaped bodies still end their key at the escaped quote.
         val esc = CliUploader.scrubCliOutput("{\\\"token\\\":\\\"SECRET5\\\",\\\"ok\\\":1}")
         assertFalse(esc.contains("SECRET5"), esc)
-        // A `[5] ,` line in a credential array too long to close within the scan window is not a log line.
+        // A `[5] ,` line in a credential array too long to close within the scan window is not a log line. The line
+        // sits just inside the 16 KB window and the closing bracket beyond it, so the scanner falls back to log-line
+        // recovery; both lie in the ~2000 chars the head/tail trim keeps, so a stop at `[5] ,` would show SECRET2.
         val filler = "  \"" + "a".repeat(44) + "\",\n"
-        val arr = CliUploader.scrubCliOutput("{\"tokens\": [\n" + filler.repeat(400) + "  [5] ,\n  \"SECRET2\"\n]}")
-        assertFalse(arr.contains("SECRET2"), arr.takeLast(200))
+        val arrInput = "{\"tokens\": [\n" + filler.repeat(320) + "  [5] ,\n  \"SECRET2\",\n" + filler.repeat(30) + "]}"
+        val fivePos = arrInput.indexOf("[5] ,")
+        assertTrue(fivePos < 16_384 && arrInput.lastIndexOf(']') > 16_400 && fivePos > arrInput.length - 1_900, "geometry")
+        val arr = CliUploader.scrubCliOutput(arrInput)
+        assertFalse(arr.contains("SECRET2"), arr.takeLast(300))
         assertTrue(CliUploader.scrubCliOutput("{\"tokens\": [1, 2\n[INFO] upload failed").endsWith("[INFO] upload failed"))
         // A \uXXXX key with its value on the next line is redacted before the trim can separate them.
         val head = "start\n" + "h".repeat(2500) + "\n"
