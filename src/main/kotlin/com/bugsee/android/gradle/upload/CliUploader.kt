@@ -333,9 +333,11 @@ internal object CliUploader {
         RegexOption.IGNORE_CASE,
     )
     // `\\{0,3}"`: the quotes of a body logged through one or two layers of string escaping (`\"`, `\\\"`). The key
-    // may hold JSON `\uXXXX` escapes (`"app\u005ftoken"`, also escaped again inside an escaped body); it is judged on its decoded text by [isSensitiveJsonKey],
-    // see [scrubJsonStringPairs]. Group 1 is the key, group 2 the value.
-    private const val JSON_KEY_CHARS = "(?:[^\"\\\\\\r\\n]|\\\\{1,4}u[0-9A-Fa-f]{4})"
+    // may hold JSON escapes, also escaped again inside an escaped body: `\uXXXX` (`"app\u005ftoken"`) and the
+    // single-char ones (`"token\\name"`), but not an escaped backslash
+    // that ends at a quote: `\\\"` closes the key of a twice-escaped body. It is judged on its
+    // decoded text by [isSensitiveJsonKey], see [scrubJsonStringPairs]. Group 1 is the key, group 2 the value.
+    private const val JSON_KEY_CHARS = "(?:[^\"\\\\\\r\\n]|\\\\{1,4}(?:u[0-9A-Fa-f]{4}|[/bfnrt]|\\\\(?!\\\\{0,3}\")))"
     private val CLI_SECRET_JSON_PAIR = Regex(
         "\\\\{0,3}\"($JSON_KEY_CHARS++)\\\\{0,3}\"\\s*+:\\s*+" +
             "(\\\\{0,3}\"[^\"\\\\\\r\\n]*+(?:\\\\.[^\"\\\\\\r\\n]*+)*+\"?)",
@@ -383,7 +385,6 @@ internal object CliUploader {
     // The rest of a password / secret field after its first blank (`password: hunter two`), up to the end of the line
     // or a `,`; a closing `}` / `)` / `]` of an inline Debug struct is left in place.
     private val FIELD_REST = Regex("[^,\\r\\n]*+")
-    private val STRUCT_CLOSE_SUFFIX = Regex("[ \\t]*+[})\\]]++[ \\t]*+$")
     private val PLACEHOLDER_VALUE = Regex("<(?:redacted|[A-Za-z_][A-Za-z0-9_-]{0,63})>.*")
 
     // A URL-encoded URL (a redirect target, a value passed through a query encoder) hides its query string from
@@ -406,9 +407,10 @@ internal object CliUploader {
     // (`error: `, `warning: `, `Caused by: `), a tracing level (`  WARN bugsee_cli::upload: …`), Gradle's `> Task`,
     // a timestamped line or a bracketed prefix (`[INFO]`). Canonical header lines (`host:bucket`, `x-amz-meta-empty:`,
     // no blank after the colon), SigV4's `20260101T000000Z` and pretty JSON lines (`"…`, `[`, `]`) do not match.
-    // A bracketed prefix needs text after it (`[INFO] …`, `[12:00:01] …`), so a nested JSON array line (`[5],`) is not one.
+    // A bracketed prefix needs text after it (`[INFO] …`, `[12:00:01] …`), so a nested JSON array line (`[5],`, `[5] ,`)
+    // is not one.
     private const val LOG_LINE_PREFIX =
-        "(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\\b|> Task |\\d{4}-\\d{2}-\\d{2}[T ]|\\[[\\w .:-]{1,40}\\][ \\t]+\\S"
+        "(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\\b|> Task |\\d{4}-\\d{2}-\\d{2}[T ]|\\[[\\w .:-]{1,40}\\][ \\t]+[^\\s,\\]}]"
     private val NEW_MESSAGE_LINE = Regex("^[ \\t]*+(?:[A-Za-z][\\w.-]{0,63}(?:[ \\t]+by)?:[ \\t]|$LOG_LINE_PREFIX)")
     // Unmistakable log lines (tracing levels, `> Task`, timestamps, `[PREFIX] …`), whatever their indent: a
     // tracing-subscriber line is indented (`  WARN bugsee_cli::…`) and must still end an unclosed container.
@@ -425,7 +427,7 @@ internal object CliUploader {
     // or possessive, so a start position scans a bounded window.
     // A second wrapper may follow on the next line (`token: Some(⏎    Token(⏎        "v",`).
     private val MULTILINE_KEY_VALUE = Regex(
-        "(?<![A-Za-z0-9_-])\\\\{0,3}\"?([A-Za-z0-9_-]{1,128}+)\\\\{0,3}\"?[ \\t]*+[:=][ \\t]*+$DEBUG_WRAPPER[ \\t]*+" +
+        "(?<![A-Za-z0-9_-])\\\\{0,3}\"?((?:[A-Za-z0-9_-]|\\\\{1,4}u[0-9A-Fa-f]{4}){1,128}+)\\\\{0,3}\"?[ \\t]*+[:=][ \\t]*+$DEBUG_WRAPPER[ \\t]*+" +
             "\\r?\\n[ \\t\\r\\n]{0,256}+$DEBUG_WRAPPER[ \\t\\r\\n]{0,256}+($DQ_VALUE|$SQ_VALUE)",
     )
 
@@ -524,7 +526,7 @@ internal object CliUploader {
                 // Not after `:`: in an error chain (`error: secret: not found in keychain`) the rest is the message.
                 if (alwaysSecret && !text.substring(m.range.first, m.groups[1]!!.range.first).trimEnd().endsWith(':')) {
                     val rest = FIELD_REST.find(text, pos)!!.value
-                    pos += rest.length - (STRUCT_CLOSE_SUFFIX.find(rest)?.value?.length ?: 0)
+                    pos += rest.length - structCloseSuffixLength(rest)
                 }
             } else {
                 val keyEnd = m.groups[1]!!.range.last + 1
@@ -534,6 +536,20 @@ internal object CliUploader {
         }
         out.append(text, pos, text.length)
         return out.toString()
+    }
+
+    /**
+     * Length of the closing `}` / `)` / `]` run at the end of [rest], with the blanks around it (` }`), or 0 when [rest]
+     * does not end in one. One backward scan: a regex search would retry from every blank.
+     */
+    private fun structCloseSuffixLength(rest: String): Int {
+        var i = rest.length
+        while (i > 0 && (rest[i - 1] == ' ' || rest[i - 1] == '\t')) i--
+        val closersEnd = i
+        while (i > 0 && rest[i - 1] in "})]") i--
+        if (i == closersEnd) return 0
+        while (i > 0 && (rest[i - 1] == ' ' || rest[i - 1] == '\t')) i--
+        return rest.length - i
     }
 
     /** Redacts a multi-line string-to-sign / canonical request: the field line and its continuation lines. */
@@ -592,7 +608,7 @@ internal object CliUploader {
         while (pos < text.length) {
             val m = MULTILINE_KEY_VALUE.find(text, pos) ?: break
             val key = m.groups[1]!!
-            if (isSensitiveKey(key.value)) {
+            if (isSensitiveKey(key.value) || isSensitiveJsonKey(key.value)) {
                 val value = m.groups[2]!!.range
                 out.append(text, pos, value.first).append("\"<redacted>\"")
                 pos = value.last + 1
@@ -666,7 +682,9 @@ internal object CliUploader {
         val limit = minOf(text.length, start + MAX_JSON_VALUE_SCAN)
         val newMessage = NEW_MESSAGE_LINE.toPattern().matcher(text)
         val logLine = LOG_LINE.toPattern().matcher(text)
-        val keyIndent = indentAt(text, text.lastIndexOf('\n', start - 1) + 1)
+        // Looked up only once the container crosses a line: a value that closes on its own line (many short arrays
+        // on one long line) must not search back through that line each time.
+        val keyIndent by lazy(LazyThreadSafetyMode.NONE) { indentAt(text, text.lastIndexOf('\n', start - 1) + 1) }
         var firstLogLine = -1
         var depth = 0
         var inString = false
