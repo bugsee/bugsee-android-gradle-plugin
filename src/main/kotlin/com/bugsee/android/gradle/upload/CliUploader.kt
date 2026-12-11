@@ -337,7 +337,8 @@ internal object CliUploader {
     // single-char ones (`"token\\name"`), but not an escaped backslash
     // that ends at a quote: `\\\"` closes the key of a twice-escaped body. It is judged on its
     // decoded text by [isSensitiveJsonKey], see [scrubJsonStringPairs]. Group 1 is the key, group 2 the value.
-    private const val JSON_KEY_CHARS = "(?:[^\"\\\\\\r\\n]|\\\\{1,4}(?:u[0-9A-Fa-f]{4}|[/bfnrt]|\\\\(?!\\\\{0,3}\")))"
+    private const val JSON_KEY_ESCAPE = "\\\\{1,4}(?:u[0-9A-Fa-f]{4}|[/bfnrt]|\\\\(?!\\\\{0,3}\"))"
+    private const val JSON_KEY_CHARS = "(?:[^\"\\\\\\r\\n]|$JSON_KEY_ESCAPE)"
     private val CLI_SECRET_JSON_PAIR = Regex(
         "\\\\{0,3}\"($JSON_KEY_CHARS++)\\\\{0,3}\"\\s*+:\\s*+" +
             "(\\\\{0,3}\"[^\"\\\\\\r\\n]*+(?:\\\\.[^\"\\\\\\r\\n]*+)*+\"?)",
@@ -349,6 +350,9 @@ internal object CliUploader {
     // `key: "value"` (colon form only before a quote here; unquoted colon values are [CLI_UNQUOTED_COLON_PAIR]).
     // The quoted alternatives are unrolled (no repeated alternation group) so long escape runs cannot overflow the stack.
     private const val DQ_VALUE = "\\\\?\"[^\"\\\\\\r\\n]*+(?:\\\\.[^\"\\\\\\r\\n]*+)*+\"?"
+    // A double-quoted value whose quote may carry 0-3 escape layers (`"v"`, `\"v\"`, `\\\"v\\\"`), as in an escaped
+    // JSON body; only for the multi-line pass, whose key already accepts those layers.
+    private const val ESCAPED_DQ_VALUE = "\\\\{0,3}\"[^\"\\\\\\r\\n]*+(?:\\\\.[^\"\\\\\\r\\n]*+)*+\"?"
     private const val SQ_VALUE = "\\\\?'[^'\\\\\\r\\n]*+(?:\\\\.[^'\\\\\\r\\n]*+)*+'?"
     // Debug output of Option<String> / newtype fields: `name: Some("v")`, `name=Secret("v")`.
     private const val DEBUG_WRAPPER = "(?:[A-Za-z_][A-Za-z0-9_]{0,32}\\()?"
@@ -426,9 +430,11 @@ internal object CliUploader {
     // to the later passes. Group 1 is the key (judged by [isSensitiveKey]), group 2 the value. Every run is bounded
     // or possessive, so a start position scans a bounded window.
     // A second wrapper may follow on the next line (`token: Some(⏎    Token(⏎        "v",`).
+    // The lookbehind also excludes `\`: a key may hold escapes, so no attempt may start inside a run of key chars
+    // (a long backslash run would otherwise be re-read from every position).
     private val MULTILINE_KEY_VALUE = Regex(
-        "(?<![A-Za-z0-9_-])\\\\{0,3}\"?((?:[A-Za-z0-9_-]|\\\\{1,4}u[0-9A-Fa-f]{4}){1,128}+)\\\\{0,3}\"?[ \\t]*+[:=][ \\t]*+$DEBUG_WRAPPER[ \\t]*+" +
-            "\\r?\\n[ \\t\\r\\n]{0,256}+$DEBUG_WRAPPER[ \\t\\r\\n]{0,256}+($DQ_VALUE|$SQ_VALUE)",
+        "(?<![A-Za-z0-9_\\\\-])\\\\{0,3}\"?((?:[A-Za-z0-9_-]|$JSON_KEY_ESCAPE){1,128}+)\\\\{0,3}\"?[ \\t]*+[:=][ \\t]*+$DEBUG_WRAPPER[ \\t]*+" +
+            "\\r?\\n[ \\t\\r\\n]{0,256}+$DEBUG_WRAPPER[ \\t\\r\\n]{0,256}+($ESCAPED_DQ_VALUE|$SQ_VALUE)",
     )
 
     // An unquoted (Debug / config) credential-named key whose value is an array, possibly wrapped: a pretty-printed

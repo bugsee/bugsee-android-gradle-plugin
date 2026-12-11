@@ -1747,11 +1747,20 @@ class CliUploaderTest {
             val out = CliUploader.scrubCliOutput(head + "\"t\\u006fken\":\n  \"SECRET3abc\"\n" + "y".repeat(fill) + "\nerror: x")
             assertFalse(out.contains("SECRET3"), "fill=$fill: ${out.takeLast(200)}")
         }
+        val l2 = "\\\\\\\""  // the quote of a twice-escaped body: \\\"
+        for ((key, q) in listOf("token\\n" to "\"", "token\\/" to "\"", "t\\u006fken\\n" to "\"", "token" to l2, "t\\\\u006fken" to l2)) {
+            for (fill in 1960..2010) {
+                val out = CliUploader.scrubCliOutput(head + "$q$key$q:\n  ${q}ORPHANSECRET$q\n" + "y".repeat(fill) + "\nerror: x")
+                assertFalse(out.contains("ORPHANSECRET"), "key=$key fill=$fill: ${out.takeLast(200)}")
+            }
+        }
         // Linear: a long blank run after a password, and many short credential arrays on one line.
         val start = System.nanoTime()
         assertEquals("password: <redacted>", CliUploader.scrubCliOutput("password: word" + " ".repeat(200_000) + "x"))
         CliUploader.scrubCliOutput("{" + "\"token\":[1],".repeat(100_000) + "\"ok\":1}")
         CliUploader.scrubCliOutput("X { " + "tokens: [1], ".repeat(100_000) + "}")
+        CliUploader.scrubCliOutput("\"" + "\\".repeat(1_000_000) + "\":\n \"S\"")
+        CliUploader.scrubCliOutput("\\\\n".repeat(250_000))
         assertTrue(System.nanoTime() - start < 10_000_000_000L, "scrubbing took ${(System.nanoTime() - start) / 1_000_000} ms")
         assertEquals("Config { password: <redacted> }", CliUploader.scrubCliOutput("Config { password: hunter two }"))
     }
