@@ -54,6 +54,7 @@ internal object BaselineClient {
         packageId: String,
         format: String,
         buildConfiguration: String?,
+        excludeUuid: String? = null,
         logger: Logger,
         debug: Boolean,
         retryPolicy: HttpRetry.RetryPolicy = HttpRetry.RetryPolicy(),
@@ -66,6 +67,9 @@ internal object BaselineClient {
                 .addParameter("package_id", packageId)
                 .addParameter("format", format)
                 .also { if (!buildConfiguration.isNullOrEmpty()) it.addParameter("build_configuration", buildConfiguration) }
+                // The build about to be registered: the server never returns it as the baseline, so a
+                // CI re-run of a build that failed its size check cannot compare with itself. A blank value is a 400.
+                .also { if (!excludeUuid.isNullOrBlank()) it.addParameter("exclude_uuid", excludeUuid) }
                 .build()
                 .toASCIIString()
         } catch (e: Exception) {

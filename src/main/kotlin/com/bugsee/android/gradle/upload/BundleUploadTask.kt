@@ -399,7 +399,7 @@ abstract class BundleUploadTask : DefaultTask() {
         // resolvedBuildIdFile KDoc — uploading under the manifest
         // meta-data would mismatch the SDK's runtime UUID for every
         // R8-minified build.
-        val buildUUID = resolvedBuildIdFile.get().asFile.readText().trim()
+        val buildUUID = readResolvedBuildUuid()
         if (buildUUID.isEmpty()) {
             logger.warn("Bugsee: Resolved BUILD_UUID file is empty for variant ${variantName.get()}. Skipping bundle upload.")
             return
@@ -647,7 +647,7 @@ abstract class BundleUploadTask : DefaultTask() {
             val baseline: BaselineClient.Baseline? = if (
                 sizeCheckEnabled.getOrElse(false) && sizeCheckThresholds.anyActive
             ) {
-                BaselineClient.fetchBaseline(
+                fetchSizeCheckBaseline(
                     endpoint = endpoint.get(),
                     appToken = appToken,
                     packageId = packageName ?: "",
@@ -1186,7 +1186,50 @@ abstract class BundleUploadTask : DefaultTask() {
         return CliBinaryResolver.versionAtLeast(version, CliBinaryResolver.UPLOAD_BUILD_MIN_VERSION)
     }
 
+    /** The BUILD_UUID registration uploads under (the resolve task's output). */
+    internal fun readResolvedBuildUuid(): String = resolvedBuildIdFile.get().asFile.readText().trim()
+
+    /**
+     * Baseline lookup for the size check. The build uuid is read from the same source registration
+     * uses, so the `exclude_uuid` sent here cannot drift from the uuid about to be registered.
+     * [fetch] is a seam so tests can observe the request.
+     */
+    internal fun fetchSizeCheckBaseline(
+        endpoint: String,
+        appToken: String,
+        packageId: String,
+        format: String,
+        buildConfiguration: String?,
+        logger: org.gradle.api.logging.Logger,
+        debug: Boolean,
+        fetch: (BaselineRequest) -> BaselineClient.Baseline? = { r ->
+            BaselineClient.fetchBaseline(
+                endpoint = r.endpoint,
+                appToken = r.appToken,
+                packageId = r.packageId,
+                format = r.format,
+                buildConfiguration = r.buildConfiguration,
+                excludeUuid = r.excludeUuid,
+                logger = r.logger,
+                debug = r.debug,
+            )
+        },
+    ): BaselineClient.Baseline? = fetch(
+        BaselineRequest(endpoint, appToken, packageId, format, buildConfiguration, readResolvedBuildUuid(), logger, debug)
+    )
+
     companion object {
+        internal data class BaselineRequest(
+            val endpoint: String,
+            val appToken: String,
+            val packageId: String,
+            val format: String,
+            val buildConfiguration: String?,
+            val excludeUuid: String,
+            val logger: org.gradle.api.logging.Logger,
+            val debug: Boolean,
+        )
+
         /**
          * Write the cross-producer build-actions handshake manifest.
          *
