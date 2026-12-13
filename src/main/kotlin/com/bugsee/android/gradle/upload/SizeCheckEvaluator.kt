@@ -1,5 +1,8 @@
 package com.bugsee.android.gradle.upload
 
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.math.RoundingMode
 import java.util.Locale
 
 /**
@@ -94,7 +97,7 @@ internal object SizeCheckEvaluator {
         // "primary" gate in practice — the user reads the log line
         // and recognises the configured number more quickly.
         thresholds.failPercent?.let {
-            if (deltaPercent >= it) {
+            if (reachesPercent(deltaBytes, baselineSize, it)) {
                 return Result(deltaBytes, deltaPercent, Outcome.FAIL, "failPercent ${formatPct(it)}")
             }
         }
@@ -104,7 +107,7 @@ internal object SizeCheckEvaluator {
             }
         }
         thresholds.warningPercent?.let {
-            if (deltaPercent >= it) {
+            if (reachesPercent(deltaBytes, baselineSize, it)) {
                 return Result(deltaBytes, deltaPercent, Outcome.WARN, "warningPercent ${formatPct(it)}")
             }
         }
@@ -114,6 +117,32 @@ internal object SizeCheckEvaluator {
             }
         }
         return Result(deltaBytes, deltaPercent, Outcome.PASS, null)
+    }
+
+    /** Fractional digits of a percent threshold that are honoured; further digits are truncated. */
+    private const val MAX_FRACTION_DIGITS = 12
+
+    /**
+     * Inclusive percent gate: `deltaBytes * 100 >= pct * baselineSize`, in exact integer
+     * arithmetic on the threshold's shortest decimal form (what the user configured).
+     * Comparing the derived `delta / base * 100` rounds (29% of 10000 -> 12900 gives
+     * 28.999999999999996) and so does a double product for a fractional threshold
+     * (0.27 * 1640000 = 442800.00000000006), so neither is used. The threshold is split
+     * into an integer numerator and a power-of-ten denominator; a non-finite threshold
+     * never fires and a huge one is simply never reached.
+     * Same rule as bugsee-cli's `reaches_pct`.
+     */
+    internal fun reachesPercent(deltaBytes: Long, baselineSize: Long, pct: Double): Boolean {
+        if (!pct.isFinite()) return false
+        val threshold = BigDecimal(pct.toString())
+            .setScale(MAX_FRACTION_DIGITS, RoundingMode.DOWN)
+            .stripTrailingZeros()
+            .let { if (it.scale() < 0) it.setScale(0) else it }
+        val numerator = threshold.unscaledValue()
+        val denominator = BigInteger.TEN.pow(threshold.scale())
+        val lhs = BigInteger.valueOf(deltaBytes) * BigInteger.valueOf(100L) * denominator
+        val rhs = numerator * BigInteger.valueOf(baselineSize)
+        return lhs >= rhs
     }
 
     /**
