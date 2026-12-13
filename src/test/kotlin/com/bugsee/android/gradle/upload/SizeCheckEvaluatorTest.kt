@@ -254,6 +254,8 @@ class SizeCheckEvaluatorTest {
         assertTrue(SizeCheckEvaluator.reachesPercent(1, 1_000_000_000_000L, 1.0e-13))
         // 0.1234567890123 truncates to 0.123456789012: delta*100 must reach it.
         assertTrue(SizeCheckEvaluator.reachesPercent(123_456_789_012L, 100_000_000_000_000L, 0.1234567890123))
+        // 13th digit >= 5 must truncate, not round: 0.1234567890128 is 0.123456789012, not ...013.
+        assertTrue(SizeCheckEvaluator.reachesPercent(123_456_789_012L, 100_000_000_000_000L, 0.1234567890128))
         // one byte less than the truncated value needs does not.
         assertFalse(SizeCheckEvaluator.reachesPercent(123_456_789_011L, 100_000_000_000_000L, 0.1234567890123))
     }
