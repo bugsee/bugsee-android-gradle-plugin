@@ -636,8 +636,10 @@ abstract class BundleUploadTask : DefaultTask() {
             }.toString()
 
             // In-build size-check: resolve thresholds + fetch the
-            // baseline BEFORE upload so the lookup naturally excludes
-            // the build we are about to create. The actual evaluation
+            // baseline BEFORE upload so the lookup does not see the build
+            // we are about to create; `exclude_uuid` additionally keeps a
+            // CI re-run (same uuid, already registered by the failed first
+            // attempt) from comparing with itself. The actual evaluation
             // (and possible throw) happens AFTER the upload so a
             // FAIL still leaves the new build in the system for
             // diagnosis. `null` means "not configured / no eligible
