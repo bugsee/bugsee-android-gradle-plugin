@@ -656,17 +656,17 @@ allprojects {
                 val staged = dir.walkTopDown().any { it.isFile }
                 if (!staged) {
                     throw GradleException(
-                        "Maven publish for ${project.path} did not stage files into $dir. " +
+                        "Maven publish for ${target.path} did not stage files into $dir. " +
                             "Refusing to continue: the remote repository may contain signature checksums."
                     )
                 }
                 val removed = MavenSignatureChecksums.deleteSignatureChecksums(dir)
                 val destination = remoteUrl
-                    ?: throw GradleException("Sonatype URL was not captured for ${project.path}")
+                    ?: throw GradleException("Sonatype URL was not captured for ${target.path}")
                 val user = username
-                    ?: throw GradleException("Sonatype username was not captured for ${project.path}")
+                    ?: throw GradleException("Sonatype username was not captured for ${target.path}")
                 logger.lifecycle(
-                    "Uploading ${project.path} to $destination without $removed signature checksum(s)"
+                    "Uploading ${target.path} to $destination without $removed signature checksum(s)"
                 )
                 // OSSRH staging allows PUT, GET, and HEAD only. Deleting leftover
                 // metadata checksums is for the shared snapshot repository, which is
