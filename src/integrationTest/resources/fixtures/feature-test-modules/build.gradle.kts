@@ -14,10 +14,15 @@ plugins {
 // plugin's SDK auto-add hooks into (neither `implementation.dependencies` nor the `dependencies` report
 // fire it on every Gradle).
 subprojects {
+    // Captured at configuration time: `Task.project` at execution time is an error in Gradle 10. The
+    // container (not `named(...)`) is captured because `debugRuntimeClasspath` does not exist yet when this
+    // block runs, and not at all in plain JVM modules; it is looked up in `doLast`, as before.
+    val modulePath = path
+    val moduleConfigurations = configurations
     tasks.register("printImplementationDeps") {
         doLast {
-            val deps = project.configurations.getByName("debugRuntimeClasspath").incoming.dependencies
-            println("IMPL[${project.path}]: " + deps.joinToString(",") { "${it.group}:${it.name}:${it.version}" })
+            val deps = moduleConfigurations.getByName("debugRuntimeClasspath").incoming.dependencies
+            println("IMPL[$modulePath]: " + deps.joinToString(",") { "${it.group}:${it.name}:${it.version}" })
         }
     }
 }
