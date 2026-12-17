@@ -85,6 +85,14 @@ dependencies {
     // ClassContext, so it needs these types on the TEST compile classpath.
     testImplementation("com.android.tools.build:gradle-api:8.6.0")
 
+    // gradle-api:8.6.0 brings guava 32.0.1-jre and protobuf-java 3.22.3 onto the
+    // test classpaths only (Dependabot GHSA-xxph-c9ww-hj94, GHSA-735f-pc8j-v9w8).
+    // Raise them there; test constraints are not part of the published POM.
+    constraints {
+        testImplementation("com.google.guava:guava:33.8.0-jre")
+        testImplementation("com.google.protobuf:protobuf-java:3.25.9")
+    }
+
     // BugseePlugin implements KotlinCompilerPluginSupportPlugin, so merely
     // LOADING the plugin class needs the Kotlin Gradle plugin API. It is
     // compileOnly for main (the consumer's Kotlin plugin provides it), but
