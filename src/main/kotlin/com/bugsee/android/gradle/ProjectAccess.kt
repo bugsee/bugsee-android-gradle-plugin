@@ -28,17 +28,38 @@ internal object ProjectAccess {
     /**
      * The value of Gradle property [name] as seen from [project], or `null`.
      *
-     * Without Isolated Projects this is exactly `Project.findProperty` (own properties, then the
-     * parent chain, so a root build script's `extra["..."]` is still inherited) - behaviour is
-     * unchanged for every build that does not opt in. Under Isolated Projects the parent chain is
-     * off limits, so it reads the project's own extra properties (which already include `-P`
-     * and every `gradle.properties` level) and then [org.gradle.api.provider.ProviderFactory.gradleProperty].
+     * Looked up in the project's own extra properties (which already include `-P` and every
+     * `gradle.properties` level), then [org.gradle.api.provider.ProviderFactory.gradleProperty].
+     * This deliberately does not call `Project.findProperty`: its implicit fall-back to parent
+     * projects is deprecated from Gradle 9.6 and removed in Gradle 10.
+     *
+     * Without Isolated Projects a value set in an ancestor project's `ext` (typically the root
+     * build script's `extra["bugsee.instrumentation.log"] = false`) is still honoured, found by
+     * walking the parents' extra properties explicitly, and a warning is logged once per build and
+     * property saying `gradle.properties` is the supported place. Under Isolated Projects that walk
+     * is a cross-project access, so it is skipped and such a value is ignored.
      */
     fun gradleProperty(project: Project, name: String): String? {
-        if (!isIsolatedProjects(project)) return project.findProperty(name)?.toString()
         val extra = project.extensions.extraProperties
         if (extra.has(name)) return extra.get(name)?.toString()
-        return project.providers.gradleProperty(name).orNull
+        project.providers.gradleProperty(name).orNull?.let { return it }
+        if (isIsolatedProjects(project)) return null
+        var parent = project.parent
+        while (parent != null) {
+            val parentExtra = parent.extensions.extraProperties
+            if (parentExtra.has(name)) {
+                if (BugseeBuildState.claim(project, "parent-ext-property:$name")) {
+                    project.logger.warn(
+                        "Bugsee: '$name' was read from the `ext` of project '${parent.path}'. Inheriting " +
+                            "properties from a parent project is removed in Gradle 10; move it to " +
+                            "gradle.properties (or pass -P$name=...), or use the bugsee { } DSL / bugsee.properties."
+                    )
+                }
+                return parentExtra.get(name)?.toString()
+            }
+            parent = parent.parent
+        }
+        return null
     }
 
     private val cache: MutableMap<Any, Boolean> = Collections.synchronizedMap(WeakHashMap())

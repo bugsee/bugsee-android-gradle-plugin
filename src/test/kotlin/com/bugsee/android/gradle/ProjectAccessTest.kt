@@ -70,6 +70,20 @@ class ProjectAccessTest {
     }
 
     @Test
+    fun parentExtWalkIsExplicitAndOwnValueWins() {
+        val root = ProjectBuilder.builder().withName("r4").withProjectDir(tmp.newFolder("r4")).build()
+        val mid = ProjectBuilder.builder().withName("mid").withProjectDir(tmp.newFolder("r4", "mid")).withParent(root).build()
+        val app = ProjectBuilder.builder().withName("app").withProjectDir(tmp.newFolder("r4", "mid", "app")).withParent(mid).build()
+        root.extensions.extraProperties.set("bugsee.instrumentation.log", "false")
+        mid.extensions.extraProperties.set("bugsee.instrumentation.okhttp", "false")
+        root.extensions.extraProperties.set("bugsee.instrumentation.okhttp", "true")
+        assertEquals("false", ProjectAccess.gradleProperty(app, "bugsee.instrumentation.log"))
+        assertEquals("false", ProjectAccess.gradleProperty(app, "bugsee.instrumentation.okhttp"), "nearest ancestor wins")
+        app.extensions.extraProperties.set("bugsee.instrumentation.log", "true")
+        assertEquals("true", ProjectAccess.gradleProperty(app, "bugsee.instrumentation.log"), "own value wins")
+    }
+
+    @Test
     fun isolatedProjectsIsOffWithoutTheFeature() {
         val project = ProjectBuilder.builder().withName("p3").withProjectDir(tmp.newFolder("p3")).build()
         assertFalse(ProjectAccess.isIsolatedProjects(project))

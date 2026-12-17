@@ -75,6 +75,28 @@ class IsolatedProjectsIntegrationTest {
         assertTrue("Isolated Projects problems attributed to the Bugsee plugin:\n$ownedByBugsee", ownedByBugsee.isEmpty())
     }
 
+    /**
+     * #192: `bugsee.instrumentation.*` set on the root project's `ext` still reaches the module, but is
+     * found by an explicit walk of the parents' extra properties, not Gradle's implicit parent lookup
+     * (deprecated from 9.6, removed in 10). So the value is honoured, the plugin warns once that
+     * gradle.properties is the supported place, and Gradle reports no implicit-lookup deprecation.
+     */
+    @Test
+    fun root_ext_instrumentation_property_is_honoured_with_one_warning_and_no_implicit_lookup() {
+        val fixture = FixtureProject.materialize("isolated-projects", temp.newFolder("rootext"))
+        fixture.projectDir.resolve("build.gradle.kts")
+            .appendText("\nextra[\"bugsee.instrumentation.startupTier\"] = \"BLERG\"\n")
+
+        val out = fixture.buildTasks(listOf(":app:assembleDebug"), null, "--warning-mode=all").output
+
+        // Honoured: the module saw the root value (an invalid tier is reported when it is read).
+        assertTrue(out, out.contains("Invalid startupTier 'BLERG'"))
+        val warnings = Regex("Bugsee: 'bugsee\\.instrumentation\\.startupTier' was read from the `ext` of project ':'")
+            .findAll(out).count()
+        assertEquals(out, 1, warnings)
+        assertFalse(out, out.contains("Implicit lookup of properties in parent projects"))
+    }
+
     private fun reportFile(output: String): File? =
         Regex("file://(\\S+configuration-cache-report\\.html)").find(output)?.groupValues?.get(1)?.let { File(it) }
 }

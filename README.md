@@ -64,14 +64,27 @@ Isolated Projects violations (`org.gradle.unsafe.isolated-projects=true`).
 Cross-module state (once-only warnings, variant names) lives in a shared build
 service, `bugsee.properties` is located through the build's root directory, and
 the `bugsee.instrumentation.*` Gradle properties are read from the module's own
-properties (`-P`, `gradle.properties`, the module's `ext`).
+properties (`-P`, `gradle.properties`, the module's `ext`). This is also how they
+are read without Isolated Projects, apart from the parent `ext` fallback below.
 
-Two behaviours differ when the mode is on; with it off nothing changes:
+#### `bugsee.instrumentation.*` set in a parent project's `ext`
 
-- **Gradle properties are not inherited from a parent project's `ext`.** A root
-  build script's `extra["bugsee.instrumentation.log"] = false` stops reaching the
-  modules; put it in `gradle.properties`, pass `-P`, or use `bugsee { ... }` /
+Put `bugsee.instrumentation.*` in `gradle.properties` or pass `-P`; both reach every
+module on every Gradle version. Setting them in the root build script's
+`extra["bugsee.instrumentation.log"] = false` relied on Gradle's implicit lookup of
+properties in parent projects, which is deprecated from Gradle 9.6 and removed in
+Gradle 10. The plugin no longer uses that lookup:
+
+- **Isolated Projects off (any supported Gradle, including 10):** a root (or any
+  ancestor) `ext` value is still honoured, because the plugin reads the ancestors'
+  `ext` explicitly. It logs a warning once per property saying `gradle.properties`
+  is the supported place. No Gradle deprecation warning is attributed to the plugin.
+- **Isolated Projects on:** the value is ignored (reading another project's `ext` is
+  a cross-project access). Use `gradle.properties`, `-P`, `bugsee { ... }` or
   `bugsee.properties`.
+
+Two further behaviours differ when Isolated Projects is on; with it off nothing changes:
+
 - **Project dependencies are not inspected.** Without Isolated Projects the plugin
   follows `project(":lib")` dependencies to find the Bugsee SDK declared there.
   With it, only the module's own dependencies are seen. If `com.bugsee:bugsee-android`
