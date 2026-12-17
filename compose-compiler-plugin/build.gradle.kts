@@ -32,6 +32,21 @@ kotlin {
     }
 }
 
+// Guards the stdlib pin: the published POM must keep depending on kotlin-stdlib 2.1.0 (not the build
+// plugin's own 2.4.x), or Gradle 8.7 consumers would resolve a newer stdlib.
+val verifyKotlinStdlibPin = tasks.register("verifyKotlinStdlibPin") {
+    val pomTask = tasks.named<GenerateMavenPom>("generatePomFileForMavenPublication")
+    dependsOn(pomTask)
+    val pom = pomTask.map { it.destination }
+    doLast {
+        val text = pom.get().readText()
+        val versions = Regex("<artifactId>kotlin-stdlib</artifactId>\\s*<version>([^<]+)</version>")
+            .findAll(text).map { it.groupValues[1] }.toList()
+        check(versions == listOf("2.1.0")) { "published kotlin-stdlib dependency must be 2.1.0, found $versions" }
+    }
+}
+tasks.named("check") { dependsOn(verifyKotlinStdlibPin) }
+
 repositories {
     mavenCentral()
     google()

@@ -52,6 +52,21 @@ kotlin {
     }
 }
 
+// Guards the stdlib pin: the published POM must keep depending on kotlin-stdlib 2.1.0 (not the build
+// plugin's own 2.4.x), or Gradle 8.7 consumers would resolve a newer stdlib.
+val verifyKotlinStdlibPin = tasks.register("verifyKotlinStdlibPin") {
+    val pomTask = tasks.named<GenerateMavenPom>("generatePomFileForPluginMavenPublication")
+    dependsOn(pomTask)
+    val pom = pomTask.map { it.destination }
+    doLast {
+        val text = pom.get().readText()
+        val versions = Regex("<artifactId>kotlin-stdlib</artifactId>\\s*<version>([^<]+)</version>")
+            .findAll(text).map { it.groupValues[1] }.toList()
+        check(versions == listOf("2.1.0")) { "published kotlin-stdlib dependency must be 2.1.0, found $versions" }
+    }
+}
+tasks.named("check") { dependsOn(verifyKotlinStdlibPin) }
+
 repositories {
     mavenCentral()
     google()
@@ -357,7 +372,7 @@ tasks.register<Test>("integrationTest") {
     //   -Pbugsee.it.agpVersion=8.13.2     com.android.* plugin version in the fixtures
     //   -Pbugsee.it.kotlinVersion=2.3.20  org.jetbrains.kotlin.android version in the fixtures
     // They are task inputs, so changing one re-runs the suite instead of reusing UP-TO-DATE.
-    // A non-default Gradle cannot compile this plugin as an included build (our Kotlin 2.1 compiler
+    // A non-default Gradle cannot compile this plugin as an included build (our Kotlin compiler
     // chokes on the newest Gradle APIs), so those legs resolve the pre-built plugin from a local repo.
     if (providers.gradleProperty("bugsee.it.gradleVersion").orNull?.isNotBlank() == true) {
         dependsOn("publishAllPublicationsToIntegrationTestPluginRepository")

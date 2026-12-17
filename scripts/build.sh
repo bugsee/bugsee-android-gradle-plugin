@@ -74,7 +74,7 @@ case "${1:-}" in
         ;;
 esac
 
-# Stop any running Gradle daemon before starting. Kotlin 2.1's incremental
+# Stop any running Gradle daemon before starting. Kotlin's incremental
 # compiler daemon occasionally caches stale internal-visibility state across
 # main/test boundaries, producing "Unresolved reference" errors on `internal`
 # symbols that resolve fine on a cold daemon. Cost: ~2-3s; reward: deterministic
