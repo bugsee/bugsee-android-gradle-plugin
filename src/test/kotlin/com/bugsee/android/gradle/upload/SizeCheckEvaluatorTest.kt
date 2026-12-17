@@ -204,4 +204,70 @@ class SizeCheckEvaluatorTest {
         assertEquals(0L, r.deltaBytes)
         assertNull(r.triggeredBy)
     }
+
+    // ── exact percent boundary (issue #198) ──────────────────────
+
+    private fun pctOutcome(base: Long, delta: Long, pct: Double) = SizeCheckEvaluator.evaluate(
+        localSize = base + delta, baselineSize = base, thresholds = empty.copy(failPercent = pct),
+    ).outcome
+
+    @Test fun `29 percent of 10000 fires exactly at 12900 and not just below`() {
+        assertEquals(SizeCheckEvaluator.Outcome.FAIL, pctOutcome(10_000, 2_900, 29.0))
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(10_000, 2_899, 29.0))
+        assertEquals(SizeCheckEvaluator.Outcome.FAIL, pctOutcome(10_000, 2_901, 29.0))
+    }
+
+    @Test fun `warning percent is inclusive at the exact boundary too`() {
+        val r = SizeCheckEvaluator.evaluate(12_900, 10_000, empty.copy(warningPercent = 29.0))
+        assertEquals(SizeCheckEvaluator.Outcome.WARN, r.outcome)
+    }
+
+    @Test fun `fractional threshold 0_27 percent of 1_640_000 fires at 4428 and not 4427`() {
+        // 0.27 * 1640000 = 442800.00000000006 in doubles: the exact rule must still fire.
+        assertEquals(SizeCheckEvaluator.Outcome.FAIL, pctOutcome(1_640_000, 4_428, 0.27))
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(1_640_000, 4_427, 0.27))
+    }
+
+    @Test fun `seven fractional digit threshold is exact on a 1e9 baseline`() {
+        assertEquals(SizeCheckEvaluator.Outcome.FAIL, pctOutcome(1_000_000_000, 10_000_006, 1.0000006))
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(1_000_000_000, 10_000_005, 1.0000006))
+    }
+
+    @Test fun `2_01 percent boundary`() {
+        assertEquals(SizeCheckEvaluator.Outcome.FAIL, pctOutcome(10_000, 201, 2.01))
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(10_000, 200, 2.01))
+    }
+
+    @Test fun `a huge threshold never fires and scientific notation is handled`() {
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(1, Long.MAX_VALUE / 200, 1.0e300))
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(1_000, 999_999, 1.0e10))
+        assertEquals(SizeCheckEvaluator.Outcome.FAIL, pctOutcome(1_000, 100_000, 1.0e4))
+    }
+
+    @Test fun `non-finite thresholds never fire`() {
+        assertFalse(SizeCheckEvaluator.reachesPercent(1_000, 10, Double.POSITIVE_INFINITY))
+        assertFalse(SizeCheckEvaluator.reachesPercent(1_000, 10, Double.NaN))
+    }
+
+    @Test fun `digits beyond twelve fractional places are truncated`() {
+        // 1e-13 truncates to 0 -> any positive delta reaches it; documents the cap.
+        assertTrue(SizeCheckEvaluator.reachesPercent(1, 1_000_000_000_000L, 1.0e-13))
+        // 0.1234567890123 truncates to 0.123456789012: delta*100 must reach it.
+        assertTrue(SizeCheckEvaluator.reachesPercent(123_456_789_012L, 100_000_000_000_000L, 0.1234567890123))
+        // 13th digit >= 5 must truncate, not round: 0.1234567890128 is 0.123456789012, not ...013.
+        assertTrue(SizeCheckEvaluator.reachesPercent(123_456_789_012L, 100_000_000_000_000L, 0.1234567890128))
+        // one byte less than the truncated value needs does not.
+        assertFalse(SizeCheckEvaluator.reachesPercent(123_456_789_011L, 100_000_000_000_000L, 0.1234567890123))
+    }
+
+    @Test fun `zero baseline and shrink still pass with a percent threshold`() {
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(0, 100, 1.0))
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, pctOutcome(10_000, -5_000, 1.0))
+    }
+
+    @Test fun `byte thresholds stay inclusive integer comparisons`() {
+        val t = empty.copy(failBytes = 500)
+        assertEquals(SizeCheckEvaluator.Outcome.FAIL, SizeCheckEvaluator.evaluate(10_500, 10_000, t).outcome)
+        assertEquals(SizeCheckEvaluator.Outcome.PASS, SizeCheckEvaluator.evaluate(10_499, 10_000, t).outcome)
+    }
 }
