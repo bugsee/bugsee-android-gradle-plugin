@@ -83,7 +83,7 @@ Gradle 10. The plugin no longer uses that lookup:
   a cross-project access). Use `gradle.properties`, `-P`, `bugsee { ... }` or
   `bugsee.properties`.
 
-One further behaviour differs when Isolated Projects is on; with it off nothing changes:
+Another behaviour differs when Isolated Projects is on:
 
 - **Project dependencies are not inspected.** Without Isolated Projects the plugin
   follows `project(":lib")` dependencies to find the Bugsee SDK declared there.
