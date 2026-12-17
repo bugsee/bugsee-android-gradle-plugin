@@ -50,9 +50,9 @@ internal object ProjectAccess {
             if (parentExtra.has(name)) {
                 if (BugseeBuildState.claim(project, "parent-ext-property:$name")) {
                     project.logger.warn(
-                        "Bugsee: '$name' was read from the `ext` of project '${parent.path}'. Inheriting " +
-                            "properties from a parent project is removed in Gradle 10; move it to " +
-                            "gradle.properties (or pass -P$name=...), or use the bugsee { } DSL / bugsee.properties."
+                        "Bugsee: '$name' was read from the `ext` of project '${parent.path}'. Gradle 10 " +
+                            "removes implicit parent-project lookup; Bugsee still reads it, but not under Isolated " +
+                            "Projects. Prefer gradle.properties (or -P$name=...), or the bugsee { } DSL / bugsee.properties."
                     )
                 }
                 return parentExtra.get(name)?.toString()

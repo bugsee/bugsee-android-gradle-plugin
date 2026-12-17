@@ -60,7 +60,7 @@ class ProjectAccessTest {
         val root = ProjectBuilder.builder().withName("r2").withProjectDir(tmp.newFolder("r2")).build()
         val child = ProjectBuilder.builder().withName("app").withProjectDir(tmp.newFolder("r2", "app")).withParent(root).build()
         child.extensions.extraProperties.set("bugsee.instrumentation.okhttp", false)
-        // A root build script's `extra[...]` reaches subprojects through findProperty. Dropping that
+        // A root build script's `extra[...]` reaches subprojects through the explicit ancestor walk. Dropping that
         // silently changed behaviour for every build that has not opted in to Isolated Projects.
         root.extensions.extraProperties.set("bugsee.instrumentation.log", "false")
 

@@ -78,12 +78,12 @@ Gradle 10. The plugin no longer uses that lookup:
 - **Isolated Projects off (any supported Gradle, including 10):** a root (or any
   ancestor) `ext` value is still honoured, because the plugin reads the ancestors'
   `ext` explicitly. It logs a warning once per property saying `gradle.properties`
-  is the supported place. No Gradle deprecation warning is attributed to the plugin.
+  is the supported place. This lookup no longer triggers Gradle's implicit-parent-lookup deprecation.
 - **Isolated Projects on:** the value is ignored (reading another project's `ext` is
   a cross-project access). Use `gradle.properties`, `-P`, `bugsee { ... }` or
   `bugsee.properties`.
 
-Two further behaviours differ when Isolated Projects is on; with it off nothing changes:
+One further behaviour differs when Isolated Projects is on; with it off nothing changes:
 
 - **Project dependencies are not inspected.** Without Isolated Projects the plugin
   follows `project(":lib")` dependencies to find the Bugsee SDK declared there.

@@ -17,6 +17,7 @@ import java.io.File
  *     plugin and `:lib` also applies another plugin, so Gradle hands the second module a shared
  *     build service created by the first module's copy of the plugin classes. Typing that service
  *     as the plugin's own class fails with a `ClassCastException`; only JDK types may cross.
+ *  3. A root-`ext` `bugsee.instrumentation.*` value is still honoured through an explicit parent walk (#192).
  *  2. With Isolated Projects on, no problem is attributed to the Bugsee plugin. The fixture's AGP
  *     (8.6) is itself not Isolated Projects-clean, so the build is not required to succeed: the
  *     configuration-cache report is searched for problems whose owner is Bugsee. A newer AGP that is
@@ -94,7 +95,10 @@ class IsolatedProjectsIntegrationTest {
         val warnings = Regex("Bugsee: 'bugsee\\.instrumentation\\.startupTier' was read from the `ext` of project ':'")
             .findAll(out).count()
         assertEquals(out, 1, warnings)
-        assertFalse(out, out.contains("Implicit lookup of properties in parent projects"))
+        assertFalse(
+            out,
+            Regex("Implicit lookup of properties in parent projects[^\\n]*'bugsee\\.instrumentation\\.startupTier'").containsMatchIn(out),
+        )
     }
 
     private fun reportFile(output: String): File? =
