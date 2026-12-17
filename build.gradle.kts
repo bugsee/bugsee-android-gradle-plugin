@@ -2,12 +2,13 @@ import com.bugsee.publish.MavenSignatureChecksums
 import org.gradle.api.credentials.PasswordCredentials
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import java.net.URI
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
     `java-gradle-plugin`
     `maven-publish`
     signing
-    kotlin("jvm") version "2.1.0"
+    kotlin("jvm") version "2.4.21"
     id("org.jetbrains.dokka-javadoc") version "2.3.1"
     id("io.github.gradle-nexus.publish-plugin") version "2.0.0"
 }
@@ -38,8 +39,17 @@ val emptySourcesJar = tasks.register<Jar>("emptySourcesJar") {
     archiveClassifier.set("sources")
 }
 
+// The build's Kotlin Gradle plugin is 2.4.x so it can read the Gradle 9.6+ API jars (Kotlin 2.3+
+// metadata); the OUTPUT stays on the 2.1 line: language/API 2.1 emit Kotlin 2.1 class-file metadata
+// (what Gradle 8.7, which embeds an old Kotlin, can load) and keep us off newer stdlib APIs, and the
+// stdlib dependency that lands in the published POM stays 2.1.0 (not the plugin's 2.4.x).
 kotlin {
     jvmToolchain(11)
+    coreLibrariesVersion = "2.1.0"
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_1)
+        apiVersion.set(KotlinVersion.KOTLIN_2_1)
+    }
 }
 
 repositories {

@@ -35,7 +35,7 @@ After making changes:
 | Plugin ID | `com.bugsee.android.gradle` |
 | Version | 4.1.2 (in `version.txt`) |
 | Artifact | `com.bugsee:bugsee-android-gradle-plugin` |
-| Language | Kotlin (2.1.0) |
+| Language | Kotlin (build plugin 2.4.21; `languageVersion`/`apiVersion` pinned to 2.1, so the jar has 2.1 metadata and loads on Gradle 8.7) |
 | Java target | 11 |
 | Gradle wrapper | 8.14.8 (consumer minimum stays 8.7) |
 | AGP compatibility | 8.6.0 (compileOnly) |

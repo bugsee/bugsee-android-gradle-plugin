@@ -1,5 +1,7 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
 plugins {
-    kotlin("jvm") version "2.1.0"
+    kotlin("jvm") version "2.4.21"
     `maven-publish`
     signing
 }
@@ -18,8 +20,15 @@ java {
     targetCompatibility = JavaVersion.VERSION_11
 }
 
+// The Kotlin Gradle plugin is 2.4.x (it must run on Gradle 9.6+), but the k21 artifact is still
+// compiled as Kotlin 2.1 (language, API, metadata, stdlib), exactly as before the plugin bump.
 kotlin {
     jvmToolchain(11)
+    coreLibrariesVersion = K21_KOTLIN
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_1)
+        apiVersion.set(KotlinVersion.KOTLIN_2_1)
+    }
 }
 
 repositories {
