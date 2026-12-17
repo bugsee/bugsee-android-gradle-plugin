@@ -8,8 +8,9 @@ plugins {
 
 group = "com.bugsee"
 
-// The Kotlin line the default (`k21`) variant is built against — also the version of the Kotlin
-// plugin applied above, since that compilation IS the k21 artifact.
+// The Kotlin line the default (`k21`) variant is built against: the compiler API it compiles
+// against and the language/API/stdlib level it is compiled at (the Kotlin plugin applied above is
+// newer, see the `kotlin {}` block).
 val K21_KOTLIN = "2.1.0"
 
 val versionBase = file("../version.txt").readText().trim()
@@ -72,8 +73,8 @@ dependencies {
 //   k24  built vs 2.4.0  covers Kotlin 2.4          (2.4 moved extension registration and
 //                                                   removed valueParameters/putValueArgument)
 //
-// Each is built by invoking that line's own compiler, because Kotlin metadata is not readable by an
-// older compiler — the 2.1 compiler bundled with this module cannot read 2.4-compiled classes.
+// Each is built by invoking that line's own compiler, because it must link against exactly that
+// line's compiler API (and an older compiler cannot read newer Kotlin metadata).
 data class ComposeVariant(
     val id: String,
     val kotlinVersion: String,
