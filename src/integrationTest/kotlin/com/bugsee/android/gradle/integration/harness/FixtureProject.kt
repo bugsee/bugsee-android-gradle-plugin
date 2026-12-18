@@ -244,6 +244,16 @@ internal class FixtureProject private constructor(
         val kotlinVersion: String? get() = System.getProperty("bugsee.testkit.kotlinVersion")
 
         /**
+         * `-Pbugsee.it.warningModeFail=true`: fixture builds run with `org.gradle.warning.mode=fail`, so
+         * a Gradle deprecation fails the build instead of printing a warning. Off by default.
+         */
+        val warningModeFail: Boolean get() = System.getProperty("bugsee.testkit.warningModeFail") == "true"
+
+        /** The `gradle.properties` lines that [warningModeFail] adds to a fixture. */
+        fun warningModeLines(enabled: Boolean): List<String> =
+            if (enabled) listOf("org.gradle.warning.mode=fail") else emptyList()
+
+        /**
          * The declared minimums (README; `MinimumVersions` in main, which is `internal` and so not
          * visible here): the toolchain of the `toolchain` CI leg that guards the Gradle floor.
          */
@@ -356,6 +366,7 @@ internal class FixtureProject private constructor(
                 }
                 if (!saw) appendLine(javaHomeLine)
                 agp9Compat().forEach { appendLine(it) }
+                warningModeLines(warningModeFail).forEach { appendLine(it) }
                 // Pre-built plugin instead of the included build (see the fixtures' settings.gradle.kts).
                 System.getProperty("bugsee.testkit.pluginRepo")?.let {
                     appendLine("bugseePluginRepo=" + it.replace("\\", "\\\\"))

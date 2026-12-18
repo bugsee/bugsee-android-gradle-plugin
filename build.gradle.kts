@@ -384,6 +384,15 @@ tasks.register<Test>("integrationTest") {
         inputs.property("bugsee.it.$key", value ?: "default")
         if (value != null) systemProperty("bugsee.testkit.$key", value)
     }
+    //   -Pbugsee.it.warningModeFail=true  fixture builds run with org.gradle.warning.mode=fail, so a
+    //                                     Gradle deprecation fails the build (the Gradle 10 job, gradle10.yml)
+    // Default false, so the PR legs are unchanged. Anything but true/false is an error, not a silent off.
+    val warningModeFail = providers.gradleProperty("bugsee.it.warningModeFail").orNull?.takeIf { it.isNotBlank() }
+    if (warningModeFail != null && warningModeFail != "true" && warningModeFail != "false") {
+        throw GradleException("-Pbugsee.it.warningModeFail must be true or false, got '$warningModeFail'")
+    }
+    inputs.property("bugsee.it.warningModeFail", warningModeFail ?: "false")
+    systemProperty("bugsee.testkit.warningModeFail", warningModeFail ?: "false")
     // Real bugsee-cli (>= 0.8.0) for the native-upload e2e tests; they skip when unset.
     System.getenv("BUGSEE_CLI_BIN")?.let {
         environment("BUGSEE_CLI_BIN", it)

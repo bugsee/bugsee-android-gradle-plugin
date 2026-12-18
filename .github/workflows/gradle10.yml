@@ -1,0 +1,98 @@
+name: Gradle 10 nightly
+
+# Weekly TestKit run on the newest Gradle 10 nightly with deprecation warnings turned into failures
+# (issue #195). Gradle 10 has no release candidate yet (https://services.gradle.org/versions/release-candidate
+# is empty). A nightly can break for reasons that are not ours, so this is not a `toolchain` leg of pr.yml:
+# it gates nothing and is not a required check. org.gradle.warning.mode=fail (-Pbugsee.it.warningModeFail)
+# turns a new deprecation, the thing Gradle 10 removes, into a failure instead of a warning.
+# A failure is this workflow going red on main (GitHub emails only whoever last changed the cron line). It has its own
+# file, not a job of scheduled.yml, so that its result is not hidden behind that workflow's standing red
+# (a Kotlin line no Compose variant claims yet). Scheduled workflows only run from the default branch;
+# use "Run workflow" to try it by hand.
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # AGP 9.5 is the first line that runs on Gradle 10; Kotlin 2.4.21 is the newest 2.4 patch.
+  gradle-10:
+    name: integration on Gradle 10 (nightly), AGP 9.5.3, Kotlin 2.4.21
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    env:
+      RELEASE: "false"
+      # THE ONE VARIABLE: "nightly" resolves the current nightly at run time. Once Gradle 10 has a
+      # release candidate, pin it here (for example "10.0.0-rc-1") and the nightly lookup is skipped.
+      # The job `name` below repeats this, AGP and KOTLIN: change them together.
+      GRADLE_10: nightly
+      AGP: 9.5.3
+      KOTLIN: 2.4.21
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-build
+
+      - name: Resolve the Gradle 10 version
+        id: gradle
+        run: |
+          set -euo pipefail
+          version="$GRADLE_10"
+          if [ "$version" = nightly ]; then
+            version=$(curl -fsSL --retry 3 https://services.gradle.org/versions/nightly | jq -r '.version // empty')
+          fi
+          # A Gradle 10 nightly (10.0.0-20261218021250+0000), a release candidate (10.0.0-rc-1), a milestone or a release.
+          if ! [[ "$version" =~ ^10\.[0-9]+(\.[0-9]+)?(-[0-9]{14}\+[0-9]{4}|-rc-[0-9]+|-milestone-[0-9]+)?$ ]]; then
+            echo "resolved Gradle version '$version' is not a Gradle 10 version" >&2
+            exit 1
+          fi
+          echo "Gradle 10 under test: $version (AGP $AGP, Kotlin $KOTLIN, org.gradle.warning.mode=fail)"
+          {
+            echo "### Gradle 10 integration run"
+            echo ""
+            echo "- Gradle: \`$version\` (\`GRADLE_10=$GRADLE_10\`)"
+            echo "- AGP: \`$AGP\`, Kotlin: \`$KOTLIN\`"
+            echo "- Warnings fail the build: \`-Pbugsee.it.warningModeFail=true\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Same as the pr.yml `toolchain` legs: NativeMergedLibsE2ETest Assume-skips without a real CLI.
+      - name: Fetch bugsee-cli
+        id: cli
+        uses: ./.github/actions/fetch-bugsee-cli
+
+      # ToolchainMatrixTest fails the job if the fixtures did not really run on these versions.
+      - name: TestKit suite
+        env:
+          BUGSEE_CLI_BIN: ${{ steps.cli.outputs.bin }}
+          GRADLE_VERSION: ${{ steps.gradle.outputs.version }}
+        run: >
+          ./gradlew integrationTest
+          "-Pbugsee.it.gradleVersion=$GRADLE_VERSION"
+          -Pbugsee.it.agpVersion=$AGP
+          -Pbugsee.it.kotlinVersion=$KOTLIN
+          -Pbugsee.it.warningModeFail=true
+
+      - name: Native tests actually ran
+        run: |
+          report=build/test-results/integrationTest/TEST-com.bugsee.android.gradle.integration.NativeMergedLibsE2ETest.xml
+          if [ ! -f "$report" ] || ! grep -q ' skipped="0"' "$report" || grep -q ' tests="0"' "$report"; then
+            echo "NativeMergedLibsE2ETest was skipped or did not run" >&2
+            exit 1
+          fi
+
+      - name: Upload test reports
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-gradle-10
+          path: |
+            **/build/reports/tests/
+            **/build/test-results/
+          retention-days: 3

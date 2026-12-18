@@ -12,6 +12,7 @@ secrets and the release gate follow the same conventions as
 | `pr.yml` (`integration (gradle …, agp …, kotlin …)`) | PR → `main` / `release` | — | `false` | The TestKit suite on other toolchains, one job per row of the `toolchain` matrix (Gradle 8.7 / AGP 8.6.0 / Kotlin 2.1.0 — the declared minimums, Gradle 9.0.0 / AGP 8.13.2 / Kotlin 2.2.20, Gradle 9.8.0 / AGP 9.4.1 / Kotlin 2.3.20) |
 | `pr.yml` (`windows`) | PR → `main` / `release` | — | `false` | On `windows-latest`: `CliBinaryResolverTest`, `CliUploaderTest`, and `BuildTypeGatingTest` + `ToolchainMatrixTest` as the TestKit smoke (pre-built plugin jar, no `clean`). Not run off Windows, so do not make it a required check until it has been seen green |
 | `scheduled.yml` | weekly + manual | — | `false` | Compose variant matrix on the newest stable patch of each claimed Kotlin line (2.1 - 2.4) and the newest stable overall (`-Pbugsee.matrix.extraKotlin`); fails for a Kotlin line no variant claims, or when a lookup finds nothing |
+| `gradle10.yml` | weekly + manual | — | `false` | The TestKit suite on the current Gradle 10 nightly (resolved at run time from `services.gradle.org/versions/nightly`, or the pinned release candidate once one exists, through `GRADLE_10` in the job) with AGP 9.5.3 / Kotlin 2.4.21 and `-Pbugsee.it.warningModeFail=true` (fixtures run with `org.gradle.warning.mode=fail`). Not a PR check and not required: a nightly can break for reasons that are not ours. A failure shows as a red run of this workflow on `main`; GitHub emails only the user who last changed the `cron` line (and disables scheduled workflows after 60 days without repo activity); there is no issue bot. It is its own workflow, not a job of `scheduled.yml`, so its result is not hidden behind that workflow's standing red |
 | `deploy-staging.yml` | push to `main` | `staging` | `false` | `build.sh` + `deploy.sh` — `<version>-SNAPSHOT` to the Central snapshot repository, unsigned |
 | `deploy-production.yml` | manual dispatch | `production` | `true` | `build.sh --full` + `deploy.sh` — signed release into a closed Central staging deployment |
 | `claude-review.yml` | PR opened / updated / ready / labeled | — | — | Claude PR review (`CLAUDE_CODE_OAUTH_TOKEN`), posted as review comments |
@@ -67,6 +68,11 @@ the declared Gradle floor, 8.7, runs as a `toolchain` leg in `pr.yml`):
 - `NativeMergedLibsE2ETest` needs the real `bugsee-cli` (`BUGSEE_CLI_BIN`), which only the `unit` job and the
   toolchain legs fetch; in the `integration` shard jobs it skips, by design, and the aggregate does not count that as
   a failure.
+- `warningModeFail` (`-Pbugsee.it.warningModeFail=true`, default off) appends `org.gradle.warning.mode=fail` to every
+  fixture's `gradle.properties`, so a Gradle deprecation fails the build. Only the Gradle 10 job turns it on. A build that passes `--warning-mode`
+  on the command line (`IsolatedProjectsIntegrationTest`) overrides it; that test asserts the absence of the deprecation itself.
+- A nightly Gradle version (`10.0.0-20261218021250+0000`) works as `gradleVersion` directly: TestKit's
+  `withGradleVersion` fetches snapshot versions from `distributions-snapshots/`.
 - `.gitattributes` pins `gradlew` and `*.sh` to LF (and `*.bat` to CRLF): Git for Windows would
   otherwise check them out with CRLF and bash would fail on `gradlew`.
 
