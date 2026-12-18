@@ -60,13 +60,27 @@ class ProjectAccessTest {
         val root = ProjectBuilder.builder().withName("r2").withProjectDir(tmp.newFolder("r2")).build()
         val child = ProjectBuilder.builder().withName("app").withProjectDir(tmp.newFolder("r2", "app")).withParent(root).build()
         child.extensions.extraProperties.set("bugsee.instrumentation.okhttp", false)
-        // A root build script's `extra[...]` reaches subprojects through findProperty. Dropping that
+        // A root build script's `extra[...]` reaches subprojects through the explicit ancestor walk. Dropping that
         // silently changed behaviour for every build that has not opted in to Isolated Projects.
         root.extensions.extraProperties.set("bugsee.instrumentation.log", "false")
 
         assertEquals("false", ProjectAccess.gradleProperty(child, "bugsee.instrumentation.okhttp"))
         assertEquals("false", ProjectAccess.gradleProperty(child, "bugsee.instrumentation.log"))
         assertNull(ProjectAccess.gradleProperty(child, "absent"))
+    }
+
+    @Test
+    fun parentExtWalkIsExplicitAndOwnValueWins() {
+        val root = ProjectBuilder.builder().withName("r4").withProjectDir(tmp.newFolder("r4")).build()
+        val mid = ProjectBuilder.builder().withName("mid").withProjectDir(tmp.newFolder("r4", "mid")).withParent(root).build()
+        val app = ProjectBuilder.builder().withName("app").withProjectDir(tmp.newFolder("r4", "mid", "app")).withParent(mid).build()
+        root.extensions.extraProperties.set("bugsee.instrumentation.log", "false")
+        mid.extensions.extraProperties.set("bugsee.instrumentation.okhttp", "false")
+        root.extensions.extraProperties.set("bugsee.instrumentation.okhttp", "true")
+        assertEquals("false", ProjectAccess.gradleProperty(app, "bugsee.instrumentation.log"))
+        assertEquals("false", ProjectAccess.gradleProperty(app, "bugsee.instrumentation.okhttp"), "nearest ancestor wins")
+        app.extensions.extraProperties.set("bugsee.instrumentation.log", "true")
+        assertEquals("true", ProjectAccess.gradleProperty(app, "bugsee.instrumentation.log"), "own value wins")
     }
 
     @Test

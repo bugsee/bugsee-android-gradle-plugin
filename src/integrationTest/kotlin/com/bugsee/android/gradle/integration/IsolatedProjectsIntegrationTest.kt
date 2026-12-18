@@ -11,7 +11,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
- * Multi-module (`:app` -> `:lib`) coverage for two properties of the plugin's cross-module state:
+ * Multi-module (`:app` -> `:lib`) coverage of the plugin's cross-module state and parent-project property reads:
  *
  *  1. It survives the plugin being loaded in two classloaders. `:app` and `:lib` each request the
  *     plugin and `:lib` also applies another plugin, so Gradle hands the second module a shared
@@ -21,6 +21,7 @@ import java.io.File
  *     (8.6) is itself not Isolated Projects-clean, so the build is not required to succeed: the
  *     configuration-cache report is searched for problems whose owner is Bugsee. A newer AGP that is
  *     clean produces no report, which also passes.
+ *  3. A root-`ext` `bugsee.instrumentation.*` value is still honoured through an explicit parent walk (#192).
  */
 class IsolatedProjectsIntegrationTest {
 
@@ -73,6 +74,31 @@ class IsolatedProjectsIntegrationTest {
             .map { m -> Regex("\"(?:text|name)\":\"(.*?)\"").findAll(m.groupValues[1]).joinToString("") { it.groupValues[1] } }
             .toList()
         assertTrue("Isolated Projects problems attributed to the Bugsee plugin:\n$ownedByBugsee", ownedByBugsee.isEmpty())
+    }
+
+    /**
+     * #192: `bugsee.instrumentation.*` set on the root project's `ext` still reaches the module, but is
+     * found by an explicit walk of the parents' extra properties, not Gradle's implicit parent lookup
+     * (deprecated from 9.6, removed in 10). So the value is honoured, the plugin warns once that
+     * gradle.properties is the supported place, and Gradle reports no implicit-lookup deprecation.
+     */
+    @Test
+    fun root_ext_instrumentation_property_is_honoured_with_one_warning_and_no_implicit_lookup() {
+        val fixture = FixtureProject.materialize("isolated-projects", temp.newFolder("rootext"))
+        fixture.projectDir.resolve("build.gradle.kts")
+            .appendText("\nextra[\"bugsee.instrumentation.startupTier\"] = \"BLERG\"\n")
+
+        val out = fixture.buildTasks(listOf(":app:assembleDebug"), null, "--warning-mode=all").output
+
+        // Honoured: the module saw the root value (an invalid tier is reported when it is read).
+        assertTrue(out, out.contains("Invalid startupTier 'BLERG'"))
+        val warnings = Regex("Bugsee: 'bugsee\\.instrumentation\\.startupTier' was read from the `ext` of project ':'")
+            .findAll(out).count()
+        assertEquals(out, 1, warnings)
+        assertFalse(
+            out,
+            Regex("Implicit lookup of properties in parent projects[^\\n]*'bugsee\\.instrumentation\\.startupTier'").containsMatchIn(out),
+        )
     }
 
     private fun reportFile(output: String): File? =
