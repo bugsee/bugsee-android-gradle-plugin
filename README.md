@@ -38,8 +38,8 @@ into failures. It is a preview signal, not a supported combination, and it does 
 - Requires **AGP 9.5 or newer**: 9.5 is the first AGP line that supports Gradle 10.
 - Checked against a 10.0.0 nightly (December 2026) with AGP 9.5.3 and Kotlin 2.4.21; the job always follows
   the newest nightly.
-- Gradle 10 removes the Gradle property lookup in parent projects; the plugin no longer uses it
-  (see [Isolated Projects](#isolated-projects)).
+- Gradle 10 removes the Gradle property lookup in parent projects; the plugin no longer uses it for the
+  `bugsee.instrumentation.*` properties (see [Isolated Projects](#isolated-projects)).
 
 ### Plugin order
 
