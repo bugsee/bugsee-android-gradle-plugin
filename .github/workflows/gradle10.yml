@@ -13,9 +13,6 @@ on:
   schedule:
     - cron: "43 5 * * 1"
   workflow_dispatch:
-  # TEMPORARY-PROOF-TRIGGER
-  push:
-    branches: [ci/gradle10-nightly-job]
 
 permissions:
   contents: read
