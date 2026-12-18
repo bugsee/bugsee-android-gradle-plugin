@@ -246,12 +246,12 @@ val matrixClasspaths = matrixKotlinVersions.associateWith { kotlinVersion ->
 // compiler 1.5.x (1.5.15 is a legacy `ComponentRegistrar` plugin), and the stub fixtures above never
 // run a Compose lowering at all. 1.5.15 is the release for Kotlin 1.9.25; its runtime is needed only
 // so the compiler can resolve `Composer`. Non-transitive: the compiler classpath is the matrix one.
-val compose19Compiler by configurations.creating {
+val compose19Compiler = configurations.create("compose19Compiler") {
     isCanBeConsumed = false
     isCanBeResolved = true
     isTransitive = false
 }
-val compose19Runtime by configurations.creating {
+val compose19Runtime = configurations.create("compose19Runtime") {
     isCanBeConsumed = false
     isCanBeResolved = true
     isTransitive = false
@@ -278,14 +278,14 @@ val compose2Compilers = compose2Versions.associateWith { kotlinVersion ->
     }
 }
 
-val variantTest: SourceSet by sourceSets.creating {
+val variantTest: SourceSet = sourceSets.create("variantTest") {
     compileClasspath += sourceSets.main.get().output
     runtimeClasspath += output + compileClasspath
 }
 
 configurations["variantTestImplementation"].extendsFrom(configurations["testImplementation"])
 
-val composeVariantMatrix by tasks.registering(Test::class) {
+val composeVariantMatrix = tasks.register<Test>("composeVariantMatrix") {
     group = "verification"
     description = "Runs every Compose compiler-plugin variant against every supported Kotlin line."
     testClassesDirs = variantTest.output.classesDirs
@@ -472,7 +472,7 @@ publishing {
         }
     }
 }
-val cleanIntegrationTestComposeRepo by tasks.registering(Delete::class) {
+val cleanIntegrationTestComposeRepo = tasks.register<Delete>("cleanIntegrationTestComposeRepo") {
     delete(integrationTestComposeRepoDir)
 }
 tasks.withType<PublishToMavenRepository>().configureEach {

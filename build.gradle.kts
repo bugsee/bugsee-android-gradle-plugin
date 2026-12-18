@@ -30,11 +30,11 @@ java {
 // from KDoc comments on public classes/methods — useful for IDE IntelliSense.
 // Dokka 2 (Gradle plugin v2): `dokkaGeneratePublicationJavadoc` replaces the v1
 // `dokkaJavadoc` task. Its output dir is wired by the provider, so no dependsOn.
-val dokkaJavadocJar by tasks.registering(Jar::class) {
+val dokkaJavadocJar = tasks.register<Jar>("dokkaJavadocJar") {
     from(tasks.named("dokkaGeneratePublicationJavadoc"))
     archiveClassifier.set("javadoc")
 }
-val emptySourcesJar by tasks.registering(Jar::class) {
+val emptySourcesJar = tasks.register<Jar>("emptySourcesJar") {
     archiveClassifier.set("sources")
 }
 
@@ -157,7 +157,7 @@ dependencies {
 val stubSdkClassesDir = layout.buildDirectory.dir("integrationTest/stub-sdk/classes")
 val stubSdkJarDir = layout.buildDirectory.dir("integrationTest/stub-sdk")
 
-val compileStubSdk by tasks.registering(JavaCompile::class) {
+val compileStubSdk = tasks.register<JavaCompile>("compileStubSdk") {
     description = "Compile stub-SDK source for integrationTest fixture."
     group = "verification"
     source = fileTree("src/integrationTest/stub-sdk-src")
@@ -169,7 +169,7 @@ val compileStubSdk by tasks.registering(JavaCompile::class) {
     options.encoding = "UTF-8"
 }
 
-val buildStubSdkJar by tasks.registering(Jar::class) {
+val buildStubSdkJar = tasks.register<Jar>("buildStubSdkJar") {
     description = "Bundle stub-SDK classes into a jar consumable by fixture projects."
     group = "verification"
     dependsOn(compileStubSdk)
@@ -194,7 +194,7 @@ val buildStubSdkJar by tasks.registering(Jar::class) {
 // lockstep with the `compileOnly(...)` version in the integration-test fixtures.
 val stubSdkVersion = "99.0.0"
 val stubSdkRepoDir = layout.buildDirectory.dir("integrationTest/stub-sdk-repo")
-val publishStubSdkToLocalRepo by tasks.registering(Copy::class) {
+val publishStubSdkToLocalRepo = tasks.register<Copy>("publishStubSdkToLocalRepo") {
     description = "Publish the stub-SDK jar under com.bugsee:bugsee-android:$stubSdkVersion to a local repo."
     group = "verification"
     dependsOn(buildStubSdkJar)
@@ -495,7 +495,7 @@ publishing {
         }
     }
 }
-val cleanIntegrationTestPluginRepo by tasks.registering(Delete::class) {
+val cleanIntegrationTestPluginRepo = tasks.register<Delete>("cleanIntegrationTestPluginRepo") {
     delete(integrationTestPluginRepoDir)
 }
 tasks.withType<PublishToMavenRepository>().configureEach {
