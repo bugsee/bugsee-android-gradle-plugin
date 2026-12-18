@@ -32,7 +32,7 @@ project reflectively (commit `2066da5`).
 ### Gradle 10 (preview)
 
 Gradle 10 has no release candidate yet. The plugin's TestKit suite runs against the current Gradle 10
-nightly on a weekly schedule (`scheduled.yml`, job `gradle-10`), with Gradle deprecation warnings turned
+nightly on a weekly schedule (`gradle10.yml`), with Gradle deprecation warnings turned
 into failures. It is a preview signal, not a supported combination, and it does not gate pull requests.
 
 - Requires **AGP 9.5 or newer**: 9.5 is the first AGP line tested with Gradle 10.
