@@ -5,7 +5,7 @@ name: Gradle 10 nightly
 # is empty). A nightly can break for reasons that are not ours, so this is not a `toolchain` leg of pr.yml:
 # it gates nothing and is not a required check. org.gradle.warning.mode=fail (-Pbugsee.it.warningModeFail)
 # turns a new deprecation, the thing Gradle 10 removes, into a failure instead of a warning.
-# A failure is this workflow going red on main (and GitHub's failed-workflow notification). It has its own
+# A failure is this workflow going red on main (GitHub emails only whoever last changed the cron line). It has its own
 # file, not a job of scheduled.yml, so that its result is not hidden behind that workflow's standing red
 # (a Kotlin line no Compose variant claims yet). Scheduled workflows only run from the default branch;
 # use "Run workflow" to try it by hand.
