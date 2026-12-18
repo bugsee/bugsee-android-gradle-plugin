@@ -371,7 +371,6 @@ tasks.register<Test>("integrationTest") {
     //   -Pbugsee.it.gradleVersion=9.4.1   Gradle that runs the fixture (GradleRunner.withGradleVersion)
     //   -Pbugsee.it.agpVersion=8.13.2     com.android.* plugin version in the fixtures
     //   -Pbugsee.it.kotlinVersion=2.3.20  org.jetbrains.kotlin.android version in the fixtures
-    // A nightly Gradle version (10.0.0-20261218021250+0000) is run from distributions-snapshots (see FixtureProject).
     // They are task inputs, so changing one re-runs the suite instead of reusing UP-TO-DATE.
     // A non-default Gradle cannot compile this plugin as an included build (our Kotlin compiler
     // chokes on the newest Gradle APIs), so those legs resolve the pre-built plugin from a local repo.

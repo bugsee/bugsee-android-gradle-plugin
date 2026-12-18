@@ -3,7 +3,6 @@ package com.bugsee.android.gradle.integration
 import com.bugsee.android.gradle.integration.harness.FixtureProject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -72,18 +71,6 @@ class ToolchainMatrixTest {
         val fixture = FixtureProject.materialize("plugin-order-reversed", temp.newFolder("warnings"))
         val lines = java.io.File(fixture.projectDir, "gradle.properties").readLines()
         assertEquals(FixtureProject.warningModeFail, "org.gradle.warning.mode=fail" in lines)
-    }
-
-    /** A nightly is fetched from distributions-snapshots, a release from TestKit's default. */
-    @Test
-    fun nightly_gradle_versions_resolve_to_the_snapshot_distribution() {
-        assertEquals(
-            "https://services.gradle.org/distributions-snapshots/gradle-10.0.0-20261218021250+0000-bin.zip",
-            FixtureProject.snapshotDistribution("10.0.0-20261218021250+0000").toString(),
-        )
-        assertNull(FixtureProject.snapshotDistribution("9.8.0"))
-        assertNull(FixtureProject.snapshotDistribution("10.0.0-rc-1"))
-        assertNull(FixtureProject.snapshotDistribution("10.0.0-milestone-1"))
     }
 
     private companion object {

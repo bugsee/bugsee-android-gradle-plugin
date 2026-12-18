@@ -93,6 +93,7 @@ jobs:
       RELEASE: "false"
       # THE ONE VARIABLE: "nightly" resolves the current nightly at run time. Once Gradle 10 has a
       # release candidate, pin it here (for example "10.0.0-rc-1") and the nightly lookup is skipped.
+      # The job `name` below repeats this, AGP and KOTLIN: change them together.
       GRADLE_10: nightly
       AGP: 9.5.3
       KOTLIN: 2.4.21
@@ -110,8 +111,8 @@ jobs:
           if [ "$version" = nightly ]; then
             version=$(curl -fsSL --retry 3 https://services.gradle.org/versions/nightly | jq -r '.version // empty')
           fi
-          # A Gradle 10 nightly (10.0.0-20261218021250+0000), a release candidate (10.0.0-rc-1) or a release.
-          if ! [[ "$version" =~ ^10\.[0-9]+(\.[0-9]+)?(-[0-9]{14}\+[0-9]{4}|-rc-[0-9]+)?$ ]]; then
+          # A Gradle 10 nightly (10.0.0-20261218021250+0000), a release candidate (10.0.0-rc-1), a milestone or a release.
+          if ! [[ "$version" =~ ^10\.[0-9]+(\.[0-9]+)?(-[0-9]{14}\+[0-9]{4}|-rc-[0-9]+|-milestone-[0-9]+)?$ ]]; then
             echo "resolved Gradle version '$version' is not a Gradle 10 version" >&2
             exit 1
           fi
