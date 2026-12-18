@@ -385,7 +385,7 @@ tasks.register<Test>("integrationTest") {
         if (value != null) systemProperty("bugsee.testkit.$key", value)
     }
     //   -Pbugsee.it.warningModeFail=true  fixture builds run with org.gradle.warning.mode=fail, so a
-    //                                     Gradle deprecation fails the build (the Gradle 10 job in scheduled.yml)
+    //                                     Gradle deprecation fails the build (the Gradle 10 job, gradle10.yml)
     // Default false, so the PR legs are unchanged. Anything but true/false is an error, not a silent off.
     val warningModeFail = providers.gradleProperty("bugsee.it.warningModeFail").orNull?.takeIf { it.isNotBlank() }
     if (warningModeFail != null && warningModeFail != "true" && warningModeFail != "false") {
