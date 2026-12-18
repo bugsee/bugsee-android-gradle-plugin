@@ -110,10 +110,11 @@ jobs:
           if [ "$version" = nightly ]; then
             version=$(curl -fsSL --retry 3 https://services.gradle.org/versions/nightly | jq -r '.version // empty')
           fi
-          case "$version" in
-            10.*) ;;
-            *) echo "resolved Gradle version '$version' is not a Gradle 10 version" >&2; exit 1 ;;
-          esac
+          # A Gradle 10 nightly (10.0.0-20261218021250+0000), a release candidate (10.0.0-rc-1) or a release.
+          if ! [[ "$version" =~ ^10\.[0-9]+(\.[0-9]+)?(-[0-9]{14}\+[0-9]{4}|-rc-[0-9]+)?$ ]]; then
+            echo "resolved Gradle version '$version' is not a Gradle 10 version" >&2
+            exit 1
+          fi
           echo "Gradle 10 under test: $version (AGP $AGP, Kotlin $KOTLIN, org.gradle.warning.mode=fail)"
           {
             echo "### Gradle 10 integration run"

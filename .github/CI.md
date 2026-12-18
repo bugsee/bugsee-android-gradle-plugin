@@ -69,7 +69,8 @@ the declared Gradle floor, 8.7, runs as a `toolchain` leg in `pr.yml`):
   toolchain legs fetch; in the `integration` shard jobs it skips, by design, and the aggregate does not count that as
   a failure.
 - `warningModeFail` (`-Pbugsee.it.warningModeFail=true`, default off) appends `org.gradle.warning.mode=fail` to every
-  fixture's `gradle.properties`, so a Gradle deprecation fails the build. Only the Gradle 10 job turns it on.
+  fixture's `gradle.properties`, so a Gradle deprecation fails the build. Only the Gradle 10 job turns it on. A build that passes `--warning-mode`
+  on the command line (`IsolatedProjectsIntegrationTest`) overrides it; that test asserts the absence of the deprecation itself.
 - A nightly Gradle version (`10.0.0-20261218021250+0000`) passed as `gradleVersion` is downloaded from
   `distributions-snapshots/` (`FixtureProject.snapshotDistribution`); TestKit's `withGradleVersion` only knows releases.
 - `.gitattributes` pins `gradlew` and `*.sh` to LF (and `*.bat` to CRLF): Git for Windows would

@@ -35,8 +35,9 @@ Gradle 10 has no release candidate yet. The plugin's TestKit suite runs against 
 nightly on a weekly schedule (`scheduled.yml`, job `gradle-10`), with Gradle deprecation warnings turned
 into failures. It is a preview signal, not a supported combination, and it does not gate pull requests.
 
-- Requires **AGP 9.5 or newer**: earlier AGP lines do not run on Gradle 10.
-- Last checked on Gradle `10.0.0-20261218021250+0000` with AGP 9.5.3 and Kotlin 2.4.21.
+- Requires **AGP 9.5 or newer**: 9.5 is the first AGP line tested with Gradle 10.
+- Last run on Gradle `10.0.0-20261218021250+0000` (a nightly) with AGP 9.5.3 and Kotlin 2.4.21; the job always
+  follows the newest nightly.
 - Gradle 10 removes the Gradle property lookup in parent projects; the plugin no longer uses it
   (see [Isolated Projects](#isolated-projects)).
 
