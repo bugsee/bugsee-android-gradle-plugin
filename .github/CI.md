@@ -52,8 +52,10 @@ the declared Gradle floor, 8.7, runs as a `toolchain` leg in `pr.yml`):
 
 - `gradleVersion` runs the fixtures with `GradleRunner.withGradleVersion`. A non-default Gradle also
   switches the fixtures from the included-build plugin to a pre-built jar published into
-  `build/integrationTest/plugin-repo`: the plugin's own Kotlin 2.1 compiler cannot compile it under
-  the newest Gradle APIs, and the jar is what consumers get anyway.
+  `build/integrationTest/plugin-repo`: the plugin's own build (Kotlin Gradle plugin 2.4.x) is only
+  guaranteed on the wrapper's Gradle, not on any Gradle under test, and the jar is what consumers get anyway.
+  That jar is compiled with `languageVersion` / `apiVersion` 2.1 so it keeps Kotlin 2.1 metadata and loads on
+  Gradle 8.7 (`KotlinMetadataVersionTest` guards it).
 - `agpVersion` / `kotlinVersion` rewrite the plugin versions in the fixture's root `build.gradle.kts`.
   AGP 9 compiles Kotlin itself, so for AGP >= 9 the fixtures set `android.builtInKotlin=false` and
   `android.newDsl=false` (temporary AGP opt-outs; they go away in AGP 10 and the fixtures then need a

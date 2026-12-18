@@ -1,13 +1,16 @@
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
 plugins {
-    kotlin("jvm") version "2.1.0"
+    kotlin("jvm") version "2.4.21"
     `maven-publish`
     signing
 }
 
 group = "com.bugsee"
 
-// The Kotlin line the default (`k21`) variant is built against — also the version of the Kotlin
-// plugin applied above, since that compilation IS the k21 artifact.
+// The Kotlin line the default (`k21`) variant is built against: the compiler API it compiles
+// against and the language/API/stdlib level it is compiled at (the Kotlin plugin applied above is
+// newer, see the `kotlin {}` block).
 val K21_KOTLIN = "2.1.0"
 
 val versionBase = file("../version.txt").readText().trim()
@@ -18,9 +21,31 @@ java {
     targetCompatibility = JavaVersion.VERSION_11
 }
 
+// The Kotlin Gradle plugin is 2.4.x (it must run on Gradle 9.6+), but the k21 artifact is still
+// compiled as Kotlin 2.1 (language, API, metadata, stdlib), exactly as before the plugin bump.
 kotlin {
     jvmToolchain(11)
+    coreLibrariesVersion = K21_KOTLIN
+    compilerOptions {
+        languageVersion.set(KotlinVersion.KOTLIN_2_1)
+        apiVersion.set(KotlinVersion.KOTLIN_2_1)
+    }
 }
+
+// Guards the stdlib pin: the published POM must keep depending on kotlin-stdlib 2.1.0 (not the build
+// plugin's own 2.4.x), or Gradle 8.7 consumers would resolve a newer stdlib.
+val verifyKotlinStdlibPin = tasks.register("verifyKotlinStdlibPin") {
+    val pomTask = tasks.named<GenerateMavenPom>("generatePomFileForMavenPublication")
+    dependsOn(pomTask)
+    val pom = pomTask.map { it.destination }
+    doLast {
+        val text = pom.get().readText()
+        val versions = Regex("<artifactId>kotlin-stdlib</artifactId>\\s*<version>([^<]+)</version>")
+            .findAll(text).map { it.groupValues[1] }.toList()
+        check(versions == listOf("2.1.0")) { "published kotlin-stdlib dependency must be 2.1.0, found $versions" }
+    }
+}
+tasks.named("check") { dependsOn(verifyKotlinStdlibPin) }
 
 repositories {
     mavenCentral()
@@ -63,8 +88,8 @@ dependencies {
 //   k24  built vs 2.4.0  covers Kotlin 2.4          (2.4 moved extension registration and
 //                                                   removed valueParameters/putValueArgument)
 //
-// Each is built by invoking that line's own compiler, because Kotlin metadata is not readable by an
-// older compiler — the 2.1 compiler bundled with this module cannot read 2.4-compiled classes.
+// Each is built by invoking that line's own compiler, because it must link against exactly that
+// line's compiler API (and an older compiler cannot read newer Kotlin metadata).
 data class ComposeVariant(
     val id: String,
     val kotlinVersion: String,

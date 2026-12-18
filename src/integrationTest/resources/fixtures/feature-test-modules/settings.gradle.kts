@@ -3,7 +3,7 @@ pluginManagement {
         .gradleProperty("bugseePluginProjectDir").orNull
     // Matrix legs on a newer Gradle consume the plugin as a PRE-BUILT jar from a local Maven repo
     // (`bugseePluginRepo` + `bugseePluginVersion`, written into gradle.properties by FixtureProject):
-    // an included build is compiled by the Gradle under test, and the plugin's own Kotlin 2.1 compiler
+    // an included build is compiled by the Gradle under test, and the plugin's own Kotlin compiler
     // cannot read the newest Gradle APIs. A jar is also what real consumers get.
     val bugseePluginRepo = settings.providers.gradleProperty("bugseePluginRepo").orNull
     val bugseePluginVersion = settings.providers.gradleProperty("bugseePluginVersion").orNull

@@ -48,6 +48,6 @@ class FixtureEnvironmentTest {
 
         val nested = Regex("NESTED_RELEASE=(.*)").find(result.output)?.groupValues?.get(1)?.trim()
         assertTrue("the probe printed nothing:\n${result.output}", nested != null)
-        assertEquals("RELEASE as seen by a fixture build vs by the outer build", System.getenv("RELEASE").toString(), nested)
+        assertEquals("RELEASE as seen by a fixture build vs by the outer build", System.getenv("RELEASE") ?: "null", nested)
     }
 }
