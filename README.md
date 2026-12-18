@@ -29,6 +29,17 @@ A problem occurred configuring project ':app'.
 `ProjectDependencyCompat` fixes this in 4.0.3 by resolving the dependency's
 project reflectively (commit `2066da5`).
 
+### Gradle 10 (preview)
+
+Gradle 10 has no release candidate yet. The plugin's TestKit suite runs against the current Gradle 10
+nightly on a weekly schedule (`scheduled.yml`, job `gradle-10`), with Gradle deprecation warnings turned
+into failures. It is a preview signal, not a supported combination, and it does not gate pull requests.
+
+- Requires **AGP 9.5 or newer**: earlier AGP lines do not run on Gradle 10.
+- Last checked on Gradle `10.0.0-20261218021250+0000` with AGP 9.5.3 and Kotlin 2.4.21.
+- Gradle 10 removes the Gradle property lookup in parent projects; the plugin no longer uses it
+  (see [Isolated Projects](#isolated-projects)).
+
 ### Plugin order
 
 The order of plugins in `plugins {}` doesn't matter from 4.1.0; earlier versions silently

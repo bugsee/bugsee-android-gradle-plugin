@@ -244,6 +244,28 @@ internal class FixtureProject private constructor(
         val kotlinVersion: String? get() = System.getProperty("bugsee.testkit.kotlinVersion")
 
         /**
+         * `-Pbugsee.it.warningModeFail=true`: fixture builds run with `org.gradle.warning.mode=fail`, so
+         * a Gradle deprecation fails the build instead of printing a warning. Off by default.
+         */
+        val warningModeFail: Boolean get() = System.getProperty("bugsee.testkit.warningModeFail") == "true"
+
+        /** The `gradle.properties` lines that [warningModeFail] adds to a fixture. */
+        fun warningModeLines(enabled: Boolean): List<String> =
+            if (enabled) listOf("org.gradle.warning.mode=fail") else emptyList()
+
+        private val NIGHTLY_VERSION = Regex("""\d+\.\d+(?:\.\d+)?-\d{14}\+\d{4}""")
+
+        /**
+         * Where TestKit downloads [version] from, or null for a released Gradle (TestKit's default).
+         * A nightly such as `10.0.0-20261218021250+0000` is not on `distributions/`, only on
+         * `distributions-snapshots/`, so `withGradleVersion` alone cannot fetch it.
+         */
+        fun snapshotDistribution(version: String): java.net.URI? =
+            if (NIGHTLY_VERSION.matches(version))
+                java.net.URI("https://services.gradle.org/distributions-snapshots/gradle-$version-bin.zip")
+            else null
+
+        /**
          * The declared minimums (README; `MinimumVersions` in main, which is `internal` and so not
          * visible here): the toolchain of the `toolchain` CI leg that guards the Gradle floor.
          */
@@ -281,7 +303,10 @@ internal class FixtureProject private constructor(
                 .withProjectDir(projectDir)
                 .withEnvironment(testKitEnvironment())
                 .forwardOutput()
-            gradleVersion?.let { runner.withGradleVersion(it) }
+            gradleVersion?.let { v ->
+                val snapshot = snapshotDistribution(v)
+                if (snapshot != null) runner.withGradleDistribution(snapshot) else runner.withGradleVersion(v)
+            }
             return runner
         }
 
@@ -356,6 +381,7 @@ internal class FixtureProject private constructor(
                 }
                 if (!saw) appendLine(javaHomeLine)
                 agp9Compat().forEach { appendLine(it) }
+                warningModeLines(warningModeFail).forEach { appendLine(it) }
                 // Pre-built plugin instead of the included build (see the fixtures' settings.gradle.kts).
                 System.getProperty("bugsee.testkit.pluginRepo")?.let {
                     appendLine("bugseePluginRepo=" + it.replace("\\", "\\\\"))

@@ -371,6 +371,7 @@ tasks.register<Test>("integrationTest") {
     //   -Pbugsee.it.gradleVersion=9.4.1   Gradle that runs the fixture (GradleRunner.withGradleVersion)
     //   -Pbugsee.it.agpVersion=8.13.2     com.android.* plugin version in the fixtures
     //   -Pbugsee.it.kotlinVersion=2.3.20  org.jetbrains.kotlin.android version in the fixtures
+    // A nightly Gradle version (10.0.0-20261218021250+0000) is run from distributions-snapshots (see FixtureProject).
     // They are task inputs, so changing one re-runs the suite instead of reusing UP-TO-DATE.
     // A non-default Gradle cannot compile this plugin as an included build (our Kotlin compiler
     // chokes on the newest Gradle APIs), so those legs resolve the pre-built plugin from a local repo.
@@ -384,6 +385,15 @@ tasks.register<Test>("integrationTest") {
         inputs.property("bugsee.it.$key", value ?: "default")
         if (value != null) systemProperty("bugsee.testkit.$key", value)
     }
+    //   -Pbugsee.it.warningModeFail=true  fixture builds run with org.gradle.warning.mode=fail, so a
+    //                                     Gradle deprecation fails the build (the Gradle 10 job in scheduled.yml)
+    // Default false, so the PR legs are unchanged. Anything but true/false is an error, not a silent off.
+    val warningModeFail = providers.gradleProperty("bugsee.it.warningModeFail").orNull?.takeIf { it.isNotBlank() }
+    if (warningModeFail != null && warningModeFail != "true" && warningModeFail != "false") {
+        throw GradleException("-Pbugsee.it.warningModeFail must be true or false, got '$warningModeFail'")
+    }
+    inputs.property("bugsee.it.warningModeFail", warningModeFail ?: "false")
+    systemProperty("bugsee.testkit.warningModeFail", warningModeFail ?: "false")
     // Real bugsee-cli (>= 0.8.0) for the native-upload e2e tests; they skip when unset.
     System.getenv("BUGSEE_CLI_BIN")?.let {
         environment("BUGSEE_CLI_BIN", it)
