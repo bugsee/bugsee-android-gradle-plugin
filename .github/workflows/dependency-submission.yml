@@ -11,8 +11,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Per ref: a newer push to main supersedes the older run, but a manual run on another branch cannot
+# cancel an unfinished main submission.
 concurrency:
-  group: dependency-submission
+  group: dependency-submission-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -46,6 +48,18 @@ jobs:
             11
             17
 
+      # validate-wrappers: setup-gradle checks the wrapper jar in every other job, but this action
+      # defaults to not checking, and this job runs Gradle with a contents: write token.
+      # generate-and-submit: the API submission is what Dependabot reads; the default also uploads
+      # the graph as a 30-day artifact, and the org's artifact storage is shared and capped.
+      # Excluded configurations: :compose-compiler-plugin's toolchain classpaths, which fetch other
+      # Kotlin and Compose compilers for the variant builds (kotlinCompilerK22/K24) and the
+      # composeVariantMatrix test (matrixCompiler*, compose19*, compose2Compiler*). They are pinned
+      # historical compilers, not dependencies of the plugin, and an alert on one cannot be fixed by
+      # a bump. The real main/test classpaths stay in, so the #200 test constraints still show.
       - uses: gradle/actions/dependency-submission@v6
         with:
           cache-provider: basic
+          validate-wrappers: true
+          dependency-graph: generate-and-submit
+          dependency-graph-exclude-configurations: 'matrixCompiler.*|kotlinCompilerK[0-9]+|compose19(Compiler|Runtime)|compose2Compiler.*'
