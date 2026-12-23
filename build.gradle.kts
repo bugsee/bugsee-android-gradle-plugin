@@ -691,7 +691,8 @@ allprojects {
 // GHSA-cggx-vw4r-j93f; fixed in 1.85). Only KGP's PGP helper tasks (generatePgpKeys,
 // uploadPublicPgpKey, checkSigningConfiguration) resolve it; the build and the release path
 // never run them, and Gradle's `signing` plugin bundles its own copy. Raise it anyway so the
-// submitted dependency graph carries no vulnerable version. Drop this once KGP ships >= 1.85.
+// submitted dependency graph carries no vulnerable version. Drop this once KGP itself requests
+// >= 1.87 (dropping it at 1.85/1.86 could bring back advisories fixed later).
 allprojects {
     configurations.matching { it.name == "kotlinBouncyCastleConfiguration" }.configureEach {
         resolutionStrategy.eachDependency {
