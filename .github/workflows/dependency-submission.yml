@@ -1,0 +1,51 @@
+name: Dependency submission
+
+# Submits the resolved Gradle dependency graph (every configuration of every project, build-time
+# and test classpaths included) to GitHub, which is what Dependabot alerts are computed from.
+# Without it the graph only changes when something else happens to refresh it: the 25 alerts open
+# on 2026-12-10 kept pointing at Gradle 8.7, Dokka 1.9.20, org.json 20240303 and KGP 2.1.0 long
+# after #187, #200 and #203 moved main past every patched version. Running on each push to main
+# keeps the graph equal to main, so a dependency bump closes its alerts on merge.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: dependency-submission
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: submit Gradle dependency graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # The dependency submission API requires contents: write.
+      contents: write
+
+    env:
+      RELEASE: "false"
+
+    steps:
+      # The build runs with a contents: write token in the job; keep it out of .git/config.
+      # dependency-submission takes its own token through the github-token input.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Same JDKs as .github/actions/setup-build: 11 for `jvmToolchain(11)`, 17 for the TestKit
+      # launcher. That composite also runs setup-gradle, which dependency-submission does itself.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            11
+            17
+
+      - uses: gradle/actions/dependency-submission@v6
+        with:
+          cache-provider: basic
