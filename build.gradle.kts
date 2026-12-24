@@ -685,3 +685,21 @@ allprojects {
         }
     }
 }
+
+// The Kotlin Gradle plugin 2.4.21 creates `kotlinBouncyCastleConfiguration` in every Kotlin
+// project and pins Bouncy Castle 1.84 in it (Dependabot GHSA-9pwp-9qqc-pr26, GHSA-qp49-qgx5-5m26,
+// GHSA-cggx-vw4r-j93f; fixed in 1.85). Only KGP's PGP helper tasks (generatePgpKeys,
+// uploadPublicPgpKey, checkSigningConfiguration) resolve it; the build and the release path
+// never run them, and Gradle's `signing` plugin bundles its own copy. Raise it anyway so the
+// submitted dependency graph carries no vulnerable version. Drop this once KGP itself requests
+// >= 1.87 (dropping it at 1.85/1.86 could bring back advisories fixed later).
+allprojects {
+    configurations.matching { it.name == "kotlinBouncyCastleConfiguration" }.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.bouncycastle") {
+                useVersion("1.87")
+                because("KGP 2.4.21 pins 1.84; GHSA-9pwp-9qqc-pr26 and two more are fixed in 1.85")
+            }
+        }
+    }
+}
